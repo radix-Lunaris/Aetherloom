@@ -12,7 +12,7 @@ from .sync import snapshot, materialize
 from .world_lock import closed_world
 from .diagnostics import event
 from .transfer import TransferProgress
-from .parallel import transfer
+from .parallel import DEFAULT_TRANSFER_WORKERS,transfer,transfer_workers
 
 
 class API:
@@ -25,12 +25,12 @@ class API:
         else:data=None
         request=urllib.request.Request(self.url+path,data=data,headers=h,method=method)
         started=time.monotonic()
-        event('api.request',method=request.get_method(),path=path,bytes=len(data or b''))
+        event('api.request',trace='/blobs/' in path,method=request.get_method(),path=path,bytes=len(data or b''))
         try:
             with urllib.request.urlopen(request,timeout=60) as response:
                 result=response.read(4*1024*1024+1) if raw else json.load(response)
                 if raw and len(result)>4*1024*1024:raise ValueError('下载数据块超过4MiB')
-                event('api.response',method=request.get_method(),path=path,status=response.status,elapsed_ms=round((time.monotonic()-started)*1000))
+                event('api.response',trace='/blobs/' in path,method=request.get_method(),path=path,status=response.status,elapsed_ms=round((time.monotonic()-started)*1000))
                 return result
         except urllib.error.HTTPError as e:
             event('api.error',method=request.get_method(),path=path,status=e.code)
@@ -63,9 +63,9 @@ class LeaseGuard:
 
 
 class CloudWorld:
-    def __init__(self,api,cache,progress=None,on_progress=None,workers=4):
+    def __init__(self,api,cache,progress=None,on_progress=None,workers=DEFAULT_TRANSFER_WORKERS):
         self.api=api;self.cache=Authority(Path(cache));self.progress=progress or (lambda text:None);self.on_progress=on_progress
-        self.workers=max(1,min(8,int(workers)))
+        self.workers=transfer_workers(workers)
 
     def upload(self,room,world,lease,parent):
         return self._upload(room,world,parent,lease=lease)

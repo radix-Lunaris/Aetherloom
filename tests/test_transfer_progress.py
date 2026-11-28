@@ -87,3 +87,16 @@ class ProgressTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'no Java'):asyncio.run(session.run())
             self.assertEqual(events[-1][1]['phase'],'failed')
             self.assertIn('no Java',events[-1][1]['message'])
+
+
+class TransferConcurrencyTests(unittest.TestCase):
+    def test_default_uses_32_workers_and_upper_limit_is_256(self):
+        from threading import Barrier
+        from aetherloom.parallel import transfer,transfer_workers
+        workers=Barrier(32,timeout=6)
+        def work(item):
+            workers.wait()
+            return item
+        self.assertEqual(sorted(transfer(range(32),work)),list(range(32)))
+        self.assertEqual(transfer_workers(256),256)
+        self.assertEqual(transfer_workers(500),256)

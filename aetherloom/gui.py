@@ -19,7 +19,8 @@ from .runtime import find_runtimes, required_java, choose_java, compatibility, i
 from .environment import describe, encode, validate
 from .game_accounts import GameAccounts
 from .network_status import probe_nat,human_bytes
-from .diagnostics import setup, logger, safe, event
+from .diagnostics import setup, logger, safe, event, configure as configure_log, LEVELS, export_log
+from .parallel import DEFAULT_TRANSFER_WORKERS
 
 # Palette and sizing follow the MCSync desktop design tokens.
 BG=("#f4f5f7","#1b1b1f")
@@ -195,21 +196,21 @@ class Window(ctk.CTk):
         self.sidebar.grid(row=1,column=0,sticky="nsew",padx=(0,1))
         self.sidebar.grid_propagate(False)
         self.sidebar.grid_columnconfigure(0,weight=1)
-        self.sidebar.grid_rowconfigure(6,weight=1)
+        self.sidebar.grid_rowconfigure(7,weight=1)
         self.label(self.sidebar,"工作台",12,MUTED,True).grid(row=0,column=0,sticky="w",padx=16,pady=(16,8))
         self.nav={}
-        for row,(key,title) in enumerate([("home","开始游戏"),("instance","本地游戏"),("cloud","共享世界"),("network","联机状态"),("logs","运行记录")],1):
+        for row,(key,title) in enumerate([("home","开始游戏"),("instance","本地游戏"),("cloud","共享世界"),("network","联机状态"),("logs","运行记录"),("settings","设置")],1):
             button=ctk.CTkButton(self.sidebar,text=title,anchor="w",height=36,corner_radius=6,
                 fg_color="transparent",hover_color=HOVER,text_color=SECONDARY,font=self.font(13),
                 command=lambda name=key:self.show(name))
             button.grid(row=row,column=0,sticky="ew",padx=12,pady=3)
             self.nav[key]=button
         foot=ctk.CTkFrame(self.sidebar,fg_color=SURFACE,corner_radius=10)
-        foot.grid(row=7,column=0,padx=12,pady=(12,8),sticky="ew")
+        foot.grid(row=8,column=0,padx=12,pady=(12,8),sticky="ew")
         self.label(foot,"游戏身份",11,MUTED).pack(anchor="w",padx=12,pady=(8,2))
         self.identity=self.label(foot,self.values["name"].get(),13,bold=True)
         self.identity.pack(anchor="w",padx=12,pady=(0,8))
-        self.label(self.sidebar,'v'+__version__,11,MUTED).grid(row=8,column=0,sticky="w",padx=16,pady=(0,16))
+        self.label(self.sidebar,'v'+__version__,11,MUTED).grid(row=9,column=0,sticky="w",padx=16,pady=(0,16))
         self.body=ctk.CTkFrame(self,fg_color=BG,corner_radius=0)
         self.body.grid(row=1,column=1,sticky="nsew",padx=20,pady=16)
         self.body.grid_columnconfigure(0,weight=1)
@@ -242,6 +243,7 @@ class Window(ctk.CTk):
         self.build_cloud()
         self.build_network()
         self.build_logs()
+        self.build_settings()
         self.load_versions(silent=True)
         self.show("home")
         self.after(5000,self.auto_refresh)
@@ -791,12 +793,52 @@ class Window(ctk.CTk):
         self.label(self.room_list,"登录后，这里会显示服务器中的实例。",13,MUTED).pack(padx=20,pady=28)
         self.label(p,"共享房间 = 游戏环境 + 共同存档；本地实例 = 已准备的游戏目录。",11,MUTED).pack(anchor="w",pady=(12,0))
 
+    def build_settings(self):
+        data=self.settings.data
+        self.transfer_workers=tk.StringVar(value=str(data.get("transfer_workers",DEFAULT_TRANSFER_WORKERS)))
+        saved_level=data.get("log_level","DEBUG")
+        self.log_level=tk.StringVar(value=saved_level if saved_level in LEVELS else "DEBUG")
+        self.last_game_log=None
+        configure_log(self.log_level.get())
+        page=self.pages["settings"]
+        self.heading(page,"设置","调整共享存档传输和诊断记录。")
+        panel=self.card(page)
+        panel.pack(fill="x")
+        self.label(panel,"增量上传和下载线程数",14,bold=True).pack(anchor="w",padx=16,pady=(16,4))
+        ctk.CTkEntry(panel,textvariable=self.transfer_workers,width=120).pack(anchor="w",padx=16)
+        self.label(panel,"默认 32，可设为 1–256。新启动的同步任务使用这个值。",12,MUTED).pack(anchor="w",padx=16,pady=8)
+        self.label(panel,"文件日志详细级别",14,bold=True).pack(anchor="w",padx=16,pady=(10,4))
+        ChoiceMenu(panel,values=list(LEVELS),variable=self.log_level,width=150).pack(anchor="w",padx=16)
+        self.label(panel,"DEBUG 记录协议、联机和生命周期事件，TRACE 额外记录详细诊断。",12,MUTED).pack(anchor="w",padx=16,pady=8)
+        self.button(panel,"保存设置",self.save,True).pack(anchor="e",padx=16,pady=16)
+
+    def export_logs(self):
+        target=filedialog.asksaveasfilename(parent=self,title="另存运行日志",
+            defaultextension=".log",initialfile="Aetherloom-"+time.strftime("%Y%m%d-%H%M%S")+".log",
+            filetypes=[("日志文件","*.log"),("文本文件","*.txt")])
+        if not target:
+            return
+        folder=self.settings.path.parent/"logs"
+        game_log=self.last_game_log
+        binding=self.bindings.get(self.selected_room,{})
+        run=binding.get("run") or self.values["run"].get()
+        def write_logs():
+            latest=game_log
+            if latest is None and run:
+                path=Path(run)/".aetherloom/logs"
+                latest=max(path.glob("game-*.log"),key=lambda p:p.stat().st_mtime_ns,default=None)
+            export_log(target,folder,latest)
+        self.task(write_logs,lambda _:self.note("运行日志已另存"))
+
     def build_logs(self):
         p=self.pages["logs"];self.heading(p,"运行记录","查看启动与服务器连接的处理结果。")
         self.logbox=ctk.CTkTextbox(p,fg_color=CARD,border_color=BORDER,border_width=1,
             corner_radius=12,text_color=("#243752","#C4C7D8"),font=self.font(13))
         self.logbox.pack(fill="both",expand=True);self.logbox.configure(state="disabled")
-        self.button(p,"清空记录",self.clear_logs,width=100).pack(anchor="e",pady=(12,0))
+        actions=ctk.CTkFrame(p,fg_color="transparent")
+        actions.pack(fill="x",pady=(8,0))
+        self.button(actions,"另存日志",self.export_logs,True,width=100).pack(side="right")
+        self.button(actions,"清空显示",self.clear_logs,width=100).pack(side="right",padx=8)
         self.button(p,'许可与来源',self.show_licenses,width=110).pack(anchor='w',pady=(6,0))
 
     def show_licenses(self):
@@ -814,7 +856,7 @@ class Window(ctk.CTk):
     def show(self,name):
         self.page=name;self.pages[name].tkraise()
         for key,b in self.nav.items():b.configure(fg_color=SELECTED if key==name else "transparent",text_color=ACCENT if key==name else MUTED)
-        self.breadcrumb.configure(text="工作台  /  "+{"home":"开始游戏","instance":"本地游戏","cloud":"共享世界","network":"联机状态","logs":"运行记录"}[name])
+        self.breadcrumb.configure(text="工作台  /  "+{"home":"开始游戏","instance":"本地游戏","cloud":"共享世界","network":"联机状态","logs":"运行记录","settings":"设置"}[name])
         self.refresh_summary()
 
         if name=='network':self.start_nat_probe()
@@ -848,11 +890,14 @@ class Window(ctk.CTk):
         try:
             from .game_control import validate_host_settings
             validate_host_settings(self.host_presets())
+            workers=int(self.transfer_workers.get())
+            if not 1<=workers<=256:raise ValueError("增量上传和下载线程数须为 1–256")
         except ValueError as error:
             self.note(str(error),True)
             return False
-        try:self.settings.save(dict({k:v.get().strip() for k,v in self.values.items()},host_presets=self.host_presets(),offline_profiles=self.offline_profiles,theme=self.theme,room_bindings=self.bindings,auto_run_path=self.auto_run,selected_room=self.selected_room,local_profiles=self.profiles))
+        try:self.settings.save(dict({k:v.get().strip() for k,v in self.values.items()},host_presets=self.host_presets(),transfer_workers=workers,log_level=self.log_level.get(),offline_profiles=self.offline_profiles,theme=self.theme,room_bindings=self.bindings,auto_run_path=self.auto_run,selected_room=self.selected_room,local_profiles=self.profiles))
         except OSError as e:self.note("配置保存失败："+str(e),True);return False
+        configure_log(self.log_level.get())
         self.refresh_summary();self.maybe_refresh_worlds();self.note("配置已保存");return True
 
     def pick(self,key,file=False):
@@ -942,6 +987,7 @@ class Window(ctk.CTk):
         self.task(start,done,failed)
 
     def started(self,process):
+        self.last_game_log=getattr(process,"aetherloom_log_path",None)
         self.launching=False;self.process=process;self.start.configure(text="游戏运行中")
         self.game_state.configure(text="游戏已启动");self.note(f"游戏进程 {process.pid} 已启动")
 
@@ -1116,6 +1162,7 @@ class Window(ctk.CTk):
         if not (world/'level.dat').is_file() or world.parent!=Path(binding['run']).resolve()/'saves':
             self.note('请选择当前运行目录 saves 下包含 level.dat 的世界目录',True);return
         binding['world']=str(world)
+        binding["transfer_workers"]=int(self.settings.data.get("transfer_workers",DEFAULT_TRANSFER_WORKERS))
         from .worlds import level_info,publication_needs_version_confirmation
         from .vanilla_control import name_data_identity
         try:
@@ -1145,15 +1192,14 @@ class Window(ctk.CTk):
                 room=existing['id']
                 api('/api/rooms/'+room,dict(name=name,environment=encode(environment),world=world.name),method='PATCH')
             else:
-                from .modpack import required_mods
-                room=api('/api/rooms',dict(name=name,environment=encode(environment),world=world.name,required_mods=required_mods(binding["run"])))['id']
+                room=api('/api/rooms',dict(name=name,environment=encode(environment),world=world.name))['id']
             self.events.put((lambda _:self.note('正在发布 '+name+'，请勿打开此世界'),None,'notification'))
             lease=api('/api/rooms/'+room+'/claim',{})
             guard=LeaseGuard(api,room,lease)
             try:
                 from .shared_session import repair
                 repair(world,binding['java'],game_uuid(binding['name'],binding.get('uuid')),name_data=name_data,publishing=True)
-                version=CloudWorld(api,self.settings.path.parent/'cache',on_progress=progress).upload(room,world,guard.lease,None)
+                version=CloudWorld(api,self.settings.path.parent/'cache',on_progress=progress,workers=binding["transfer_workers"]).upload(room,world,guard.lease,None)
                 return room,version
             except Exception:
                 # Creation failed before any managed game launch; safe to release.
@@ -1185,11 +1231,9 @@ class Window(ctk.CTk):
             from .vanilla_control import name_data_identity
             environment=describe(b['root'],b['version'])
             validate(environment,room.get('environment'),backend=select_backend(b))
-            from .modpack import verify_pack
-            verify_pack(b['run'],environment,room.get('environment'),room.get('required_mods'))
             name_data_identity(b,environment['minecraft'])
         except (ValueError,OSError,KeyError) as e:self.note(str(e),True);return
-        if binding is None and not messagebox.askyesno('绑定共享房间',f"将当前本地版本 {b['version']} 绑定到房间 {room.get('name') or room['id']}？\n请确保版本、加载器和Mods与房间环境一致。\n作为Host时会将云端存档校验下载到专用世界目录。",parent=self):return
+        if binding is None and not messagebox.askyesno('绑定共享房间',f"将当前本地版本 {b['version']} 绑定到房间 {room.get('name') or room['id']}？\n请确保游戏版本与房间环境一致。\n作为Host时会将云端存档校验下载到专用世界目录。",parent=self):return
         target=Path(b['run'])/'saves'/('Aetherloom-'+room['id'])
         if (target/'.aetherloom/pending-session.json').exists():
             import uuid
@@ -1355,7 +1399,13 @@ class Window(ctk.CTk):
             recovery=messagebox.askyesno('上一位Host异常离线','上一会话没有完成最终上传。\n是否明确使用最近已确认的云端版本接管？\n旧Host未上传的进度需要随后通过恢复审批处理。',parent=self)
             if not recovery:return
         from .shared_session import SharedSession
-        self.start_session(SharedSession,room,recovery)
+        pending=Path(self.bindings[room['id']]['world'])/'.aetherloom/pending-session.json'
+        retry=False
+        if (not room.get('host') or room['expires']<=time.time()) and pending.is_file():
+            retry=messagebox.askyesno('保留本地副本并重试',
+                '上次的本地世界尚未上传。是否先归档该副本，然后从当前云端版本重新接管？选“否”可返回房间使用恢复检查。',parent=self)
+            if not retry:return
+        self.start_session(SharedSession,room,recovery,restart_from_head=retry)
 
     def inspect_room(self,room):
         if self.transfer_active:self.note('请先完成当前传输任务',True);return
@@ -1364,7 +1414,7 @@ class Window(ctk.CTk):
         from .shared_session import OfflineInspection
         self.start_session(OfflineInspection,room)
 
-    def start_session(self,session_type,room,recovery=False):
+    def start_session(self,session_type,room,recovery=False,*,restart_from_head=False):
         if self.java_busy:self.note('Java 正在安装，请等待完成或取消下载',True);return
         def notify(kind,value):
             def apply(_):
@@ -1377,7 +1427,7 @@ class Window(ctk.CTk):
         self.selected_room=room['id']
         if not self.save():return
         try:
-            self.shared=session_type(self.server_url,self.token,self.settings.path.parent/'cache',room['id'],dict(self.bindings[room['id']],host_presets=self.host_presets()),notify,recovery,game_accounts=self.game_accounts)
+            self.shared=session_type(self.server_url,self.token,self.settings.path.parent/'cache',room['id'],dict(self.bindings[room['id']],host_presets=self.host_presets(),transfer_workers=int(self.transfer_workers.get()),restart_from_head=restart_from_head),notify,recovery,game_accounts=self.game_accounts)
         except (ValueError, OSError, KeyError) as error:
             self.note(str(error),True)
             return
@@ -1532,7 +1582,7 @@ class Window(ctk.CTk):
         self.selected_room=room['id'];self.save()
         self.note('在线实例已选中：'+room.get('name',room['id']))
 
-        if room.get("required_mods") is None or self.shared or not self.token:
+        if self.shared or not self.token:
             return
         current=self.current_binding()
         if not current:
@@ -1541,7 +1591,6 @@ class Window(ctk.CTk):
         existing=self.bindings.get(room["id"])
         url,token=self.server_url,self.token
         def candidates():
-            from .modpack import verify_pack
             root=Path(current["root"])
             choices={}
             errors=[]
@@ -1558,7 +1607,6 @@ class Window(ctk.CTk):
                 try:
                     env=describe(root,version)
                     validate(env,room["environment"],backend="agent")
-                    verify_pack(item["run"],env,room["environment"],room["required_mods"])
                 except (OSError,ValueError,KeyError) as error:
                     errors.append(version+" · "+str(error))
                     continue

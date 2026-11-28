@@ -9,6 +9,8 @@ import time
 import uuid
 from .bridge_control import BridgeControl
 from .cloud import API,CloudWorld,LeaseGuard
+from .parallel import DEFAULT_TRANSFER_WORKERS
+from .diagnostics import event
 from .launcher import launch,offline_uuid,game_uuid
 from .network import Network,verify_host_listener
 from .world_lock import closed_world
@@ -16,6 +18,20 @@ from .runtime import hidden_process
 from .environment import describe,validate
 from .game_control import select_backend,agent_config,check_agent_package,validate_host_settings
 from .vanilla_control import CALAMUS_VANILLA_RELEASES,FABRIC_114_RELEASES,name_data_identity
+
+
+def archive_failed_world(world):
+    with closed_world(world):
+        pass
+    if world.is_symlink() or world.resolve()!=world:
+        raise ValueError("无法归档链接存档")
+    backup_root=world.parent.parent/".aetherloom"/"recovery-backups"
+    if backup_root.resolve()!=backup_root:
+        raise ValueError("恢复备份目录不可使用链接")
+    backup_root.mkdir(parents=True,exist_ok=True)
+    target=backup_root/(world.name+"-"+uuid.uuid4().hex[:12])
+    world.rename(target)
+    return target
 
 
 def assets():
@@ -68,7 +84,8 @@ class SharedSession:
     async def open_cache(self):
         self.cloud=await asyncio.to_thread(
             CloudWorld,self.api,self.cache,progress=lambda text:self.notify('status',text),
-            on_progress=lambda state:self.notify('progress',state))
+            on_progress=lambda state:self.notify('progress',state),
+            workers=self.binding.get('transfer_workers',DEFAULT_TRANSFER_WORKERS))
 
     def state(self,phase,**fields):
         if phase=='complete':fields['world_players']=0
@@ -87,9 +104,9 @@ class SharedSession:
             if kwargs.get('quick_play'):
                 from .launcher import manifest, supports_quick_play
                 environment = describe(b['root'], b['version'])
-                # Forge 52 can tick its world before loot modifiers load via Quick Play.
-                forge52 = (environment['minecraft'], environment['loader']) == ('1.21.1', 'forge')
-                if forge52 or not supports_quick_play(manifest(Path(b['root']), b['version'])):
+                # Use the normal title-screen flow before starting a modded 1.21.1 world.
+                modded_1211=environment["minecraft"]=="1.21.1" and environment["loader"] in ("forge","neoforge")
+                if modded_1211 or not supports_quick_play(manifest(Path(b['root']), b['version'])):
                     kwargs.pop('quick_play')
                     open_world = True
             kwargs.update(agent_jar=assets()/'aetherloom-agent.jar',agent_config=agent_config(self.bridge, open_world=open_world, host_presets=b.get("host_presets")))
@@ -174,8 +191,6 @@ class SharedSession:
             if not room:raise ValueError('共享房间不存在')
             self.state('preflight',host=room.get('host'),mode=room.get('mode','AUTO'),epoch=room.get('epoch'))
             validate(environment,room.get('environment'),backend=self.backend)
-            from .modpack import verify_pack
-            await asyncio.to_thread(verify_pack,self.binding['run'],environment,room.get('environment'),room.get('required_mods'))
             self.install_control(self.binding['run'])
             await asyncio.to_thread(self.api,base+'/join',{})
             head_info=await asyncio.to_thread(self.api,base+'/head')
@@ -221,7 +236,7 @@ class SharedSession:
             if self.game_auth and presets.get("official_auth"):
                 raise ValueError("正版验证不能与 LittleSkin 外置认证同时启用。请关闭正版验证或切换 Host 游戏身份。")
             b=self.binding;world=Path(b['world']).resolve()
-            if (world/'.aetherloom/pending-session.json').exists():
+            if (world/'.aetherloom/pending-session.json').exists() and not b.get("restart_from_head"):
                 raise ValueError('此设备保留未处理的Host会话，请先提交恢复候选或另选绑定目录，禁止覆盖旧进度')
             bridge_jar=assets()/'aetherloom-bridge-0.1.1.jar'
             if self.backend=='bridge' and not bridge_jar.is_file():raise ValueError('交付包缺少Forge游戏Bridge，禁止把空房间标记为就绪')
@@ -235,7 +250,12 @@ class SharedSession:
             self.guard=LeaseGuard(self.api,self.room,lease)
             credentials=self.guard.lease
             pending=world/'.aetherloom/pending-session.json'
+            promoted=False
+            created_pending=False
             try:
+                if pending.is_file() and b.get("restart_from_head"):
+                    archive=await asyncio.to_thread(archive_failed_world,world)
+                    self.notify('status','已归档上次未完成的本地存档：'+str(archive))
                 self.notify('status','正在校验并同步云端权威存档')
                 head=await asyncio.to_thread(self.cloud.download,self.room,world)
                 if self.stop:raise ValueError('已取消在线启动')
@@ -247,15 +267,23 @@ class SharedSession:
                 self.bridge=self.control(world,identity,game_name=b['name'])
                 pending.parent.mkdir(parents=True,exist_ok=True)
                 pending.write_text(json.dumps({'room':self.room,'parent':head,'epoch':lease['epoch'],'identity':identity,'state':'loading'}),encoding='utf-8')
+                created_pending=True
                 self.guard.check()
-                self.state('loading',message='正在加载指定世界，等待Bridge与LAN就绪')
+                event('host.launch',room=self.room,epoch=lease['epoch'],version=environment['minecraft'],loader=environment['loader'],loader_version=environment['loader_version'],world=world)
+                self.state('loading',message='正在加载指定世界，等待 Agent 与 LAN 就绪')
                 await asyncio.to_thread(self.game,quick_play=('Singleplayer',world.name),bridge_file=self.bridge.config)
                 deadline=time.monotonic()+self.start_timeout
                 while not self.bridge.ready.is_set():
                     if self.bridge.error:raise ValueError(self.bridge.error)
                     self.guard.check()
                     if self.stop:self.bridge.stop=True
-                    if self.process.poll() is not None or time.monotonic()>deadline:raise ValueError('游戏未报告世界/LAN就绪，本地数据保留，请检查游戏日志')
+                    code=self.process.poll()
+                    if code is not None or time.monotonic()>deadline:
+                        log_path=getattr(self.process,"aetherloom_log_path",None)
+                        event("host.launch.failed",room=self.room,epoch=lease["epoch"],returncode=code,game_log=log_path,
+                              component=self.bridge.component,polls=self.bridge.poll_count)
+                        detail=f"游戏提前退出，返回码 {code:#010x}" if code is not None else "等待游戏报告 LAN 就绪超时"
+                        raise ValueError(detail+"。本地数据已保留，请另存运行日志。"+(f" 游戏日志：{log_path}" if log_path else ""))
                     await asyncio.sleep(.25)
                 self.notify('status','游戏已开放 LAN，正在验证本机联机端口')
                 await asyncio.to_thread(verify_host_listener,self.bridge.port)
@@ -266,6 +294,7 @@ class SharedSession:
                 host_task=self.network.spawn(self.network.host(self.room,self.bridge.port,on_identity=self.bridge.register_peer,
                     max_players=host_limits.get("players"),allowed_players=host_limits["allowlist"]))
                 await asyncio.to_thread(self.api,base+'/ready',credentials)
+                promoted=True
                 self.state('ready',lan_port=self.bridge.port,message='Host世界与LAN已就绪，等待其他玩家连接；尚无隧道流时不会显示已中继或已直连')
                 self.notify('status','Host已就绪，正在等待其他玩家连接')
                 while not self.bridge.saved.is_set():
@@ -296,6 +325,7 @@ class SharedSession:
                 self.state('complete',players=0,message='最终存档已确认上传，Host租约已释放')
                 self.notify('status','最终存档上传成功，下一位玩家现在可以接管 · '+version[:10])
             except BaseException:
+                if self.guard:await asyncio.to_thread(self.guard.close)
                 if self.bridge:
                     self.bridge.stop=True
                     deadline=time.monotonic()+10
@@ -303,11 +333,14 @@ class SharedSession:
                         await asyncio.sleep(.25)
                     if self.process and self.process.poll() is None and not self.bridge.saved.is_set():
                         self.process.terminate()
-                if not self.process:
-                    # No game process was created, so no world could have been loaded.
+                        try:await asyncio.to_thread(self.process.wait,5)
+                        except subprocess.TimeoutExpired:pass
+                if not promoted and (self.process is None or self.process.poll() is not None):
                     try:
                         await asyncio.to_thread(self.api,base+'/cancel',credentials)
-                        pending.unlink(missing_ok=True)
+                        if self.process is None and created_pending:
+                            pending.unlink(missing_ok=True)
+                        self.notify('status','未就绪的 Host 租约已释放，可重试或检查本地存档')
                     except (OSError,ValueError) as cancel_error:
                         self.notify('status','启动未完成，租约将自动过期：'+str(cancel_error))
                 raise

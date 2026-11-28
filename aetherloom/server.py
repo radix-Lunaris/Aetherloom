@@ -48,7 +48,6 @@ class RoomInput(BaseModel):
     name: str = Field(default='共享世界', min_length=1, max_length=80)
     environment: str = Field(default='1.20.1 Forge 47.4.22', max_length=200)
     world: str = Field(default='', max_length=200)
-    required_mods: dict[str,tuple[str,str]] | None = Field(default=None,max_length=4096)
 
 class MemberInput(BaseModel):
     username: str
@@ -59,8 +58,6 @@ def create_app(data_dir=None):
     with store.connect() as c:
         c.executescript("""
 CREATE TABLE IF NOT EXISTS panel_grants(actor TEXT PRIMARY KEY,access_level TEXT);
-CREATE TABLE IF NOT EXISTS room_optional_mods(room TEXT PRIMARY KEY,manifest TEXT);
-CREATE TABLE IF NOT EXISTS room_modpacks(room TEXT PRIMARY KEY, manifest TEXT);
 CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, salt TEXT, digest TEXT, role TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires REAL);
 """)
@@ -83,7 +80,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if relay.rendezvous:relay.rendezvous.close()
     app = FastAPI(title="Aetherloom", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,lifespan=lifespan)
     app.state.store = store
-    upload_slots=asyncio.Semaphore(max(1,min(16,int(os.environ.get("AETHERLOOM_TRANSFER_CONCURRENCY","4")))))
+    upload_slots=asyncio.Semaphore(max(1,min(64,int(os.environ.get("AETHERLOOM_TRANSFER_CONCURRENCY","32")))))
     attempts = {}
     attempts_lock = threading.Lock()
 
@@ -298,17 +295,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     def rooms(user=Depends(authenticate)):
         with store.connect() as c:
             rows=c.execute("SELECT r.id,r.owner,r.epoch,r.head,r.host,r.expires,r.state,COALESCE(s.name,r.id) AS name,s.environment,s.world,s.mode FROM rooms r LEFT JOIN room_settings s ON s.room=r.id").fetchall()
-            optional={row["room"]:set(json.loads(row["manifest"])) for row in c.execute("SELECT room,manifest FROM room_optional_mods").fetchall()}
-            packs={row["room"]:json.loads(row["manifest"]) for row in c.execute("SELECT room,manifest FROM room_modpacks").fetchall()}
             managed={r['room'] for r in c.execute('SELECT room FROM managers WHERE actor=?',(user['name'],)).fetchall()}
         result=[dict(r) for r in rows]
         now=time.time()
         for room in result:
             if room.get("host") and room["expires"]<=now:
                 room["state"]="recovery_required"
-            if room["id"] in packs:
-                room["required_mods"]={k:v for k,v in packs[room["id"]].items() if k not in optional.get(room["id"],())}
-                room["optional_mods"]=sorted(optional.get(room["id"],()))
         for r in result:r['can_manage']=user['role']=='root' or r['owner']==user['name'] or r['id'] in managed
         return result
 
@@ -353,28 +345,6 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         with store.connect() as c:audit(c,user["name"],"disconnect_stream",room,{"sid":sid,"epoch":epoch})
         return {"ok":True}
 
-    @app.put('/api/rooms/{room}/required-mods')
-    def update_required_mods(room:str,body:dict,user=Depends(authenticate)):
-        manager(room,user)
-        required=body.get("required")
-        if not isinstance(required,list) or len(required)>4096 or not all(isinstance(key,str) for key in required):
-            raise HTTPException(400,"模组选择无效")
-        with store.connect() as c:
-            c.execute("BEGIN IMMEDIATE")
-            active=c.execute("SELECT host,expires,owner FROM rooms WHERE id=?",(room,)).fetchone()
-            if not active:raise HTTPException(404,"房间不存在")
-            if user["role"]!="root" and active["owner"]!=user["name"] and not c.execute("SELECT 1 FROM managers WHERE room=? AND actor=?",(room,user["name"])).fetchone():
-                raise HTTPException(403,"房间管理权限已撤销")
-            if active["host"] and active["expires"]>time.time():raise Conflict("请在结束托管后调整模组")
-            row=c.execute("SELECT manifest FROM room_modpacks WHERE room=?",(room,)).fetchone()
-            if not row:raise HTTPException(409,"此房间尚未登记模组清单")
-            catalog=json.loads(row["manifest"])
-            if set(required)-catalog.keys():raise HTTPException(400,"包含未登记的模组")
-            c.execute("DELETE FROM room_optional_mods WHERE room=?",(room,))
-            c.execute("INSERT INTO room_optional_mods(room,manifest) VALUES (?,?)",(room,json.dumps(sorted(catalog.keys()-set(required)))))
-            audit(c,user["name"],"edit_required_mods",room,{"count":len(required)})
-        return {"ok":True}
-
     @app.get('/api/connections/{sid}/datagrams')
     async def udp_grant(sid:str,user=Depends(authenticate)):
         pair=relay.pairs.get(sid)
@@ -408,8 +378,6 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         room=store.create(user['name'])
         with store.connect() as c:
             c.execute('INSERT INTO room_settings(room,name,environment,world,mode) VALUES (?,?,?,?,?)',(room,body.name,body.environment,body.world,'AUTO'))
-            if body.required_mods is not None:
-                c.execute('INSERT INTO room_modpacks(room,manifest) VALUES (?,?)',(room,json.dumps(body.required_mods)))
             c.execute('INSERT INTO members VALUES (?,?)',(room,user['name']))
             audit(c,user['name'],'create_room',room,body.model_dump())
         return {"id":room}
@@ -449,7 +417,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if user['role']!='root' and r['owner']!=user['name'] and not c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,user['name'])).fetchone():raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('房间正在托管，需先正常保存退出')
             # Immutable versions/blobs remain available to server backup/recovery.
-            for table,column in (('room_optional_mods','room'),('room_modpacks','room'),('members','room'),('managers','room'),('room_settings','room'),('rooms','id')):
+            for table,column in (('members','room'),('managers','room'),('room_settings','room'),('rooms','id')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?',(room,))
             audit(c,user['name'],'delete_room',room,{'head':r['head'],'state':r['state'],'epoch':r['epoch']})
         return {'ok':True}
@@ -572,21 +540,25 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                        x_lease:str=Header(default=''),x_epoch:int=Header(default=0),x_recovery:str=Header(default=''),user=Depends(participant)):
         if not re.fullmatch("[0-9a-f]{64}",digest):
             raise HTTPException(400,"非法哈希")
-        with store.connect() as c:
-            if x_recovery:recovery_permission(c,room,user['name'],x_recovery)
-            else:store._lease(c,room,user["name"],x_lease,x_epoch)
-        async with upload_slots:
-            data=bytearray()
-            async for chunk in request.stream():
-                data.extend(chunk)
-                if len(data)>4*1024*1024:
-                    raise HTTPException(413,"数据块超过4MiB")
+        def verify_upload():
+            with store.connect() as c:
+                if x_recovery:recovery_permission(c,room,user['name'],x_recovery)
+                else:store._lease(c,room,user["name"],x_lease,x_epoch)
+        def persist_upload(data):
             if hashlib.sha256(data).hexdigest()!=digest:
                 raise HTTPException(400,"SHA256校验失败")
             disk=shutil.disk_usage(store.root)
             if disk.free/disk.total < .1 or disk.free < len(data)*2:
                 raise HTTPException(507,"存储空间不足")
             store.put_blob(data)
+        async with upload_slots:
+            await asyncio.to_thread(verify_upload)
+            data=bytearray()
+            async for chunk in request.stream():
+                data.extend(chunk)
+                if len(data)>4*1024*1024:
+                    raise HTTPException(413,"数据块超过4MiB")
+            await asyncio.to_thread(persist_upload,data)
         return {"ok":True}
 
     @app.get("/api/rooms/{room}/head")

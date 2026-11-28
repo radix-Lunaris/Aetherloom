@@ -39,7 +39,6 @@ function rows(id,data,keys){
  button("断开此流",()=>confirmAction("断开 "+item.player+" 的这条连接？",()=>api("rooms/"+item.room+"/streams/"+item.epoch+"/"+item.id,undefined,"DELETE")));
  }
  if(id==='rooms'&&item.can_manage){
- if(item.required_mods)button('必需模组',()=>manageMods(item));
  button('管理',()=>roomDialog(item));button('成员',()=>membersDialog(item));
  button('恢复',()=>recoveryDialog(item));button('连接状态',()=>connectionsDialog(item));
  button('删除',()=>confirmAction('删除共享房间 '+item.name+'？客户端将无法再使用该房间。存档历史保留在服务端用于恢复。',()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')));
@@ -250,19 +249,3 @@ document.addEventListener("focusin",event=>{
  });
  select.before(filter);
 });
-
-function manageMods(item){
- const modal=document.createElement("dialog"),form=document.createElement("form"),list=document.createElement("div");
- const title=document.createElement("h2");title.textContent="房间必需模组";form.append(title,list);
- const choices=[...Object.keys(item.required_mods),...(item.optional_mods||[])].sort().map(key=>{
-  const label=document.createElement("label"),input=document.createElement("input");
-  input.type="checkbox";input.value=key;input.checked=Object.hasOwn(item.required_mods,key);
-  label.append(input,document.createTextNode(key));list.append(label);return input;
- });
- const save=document.createElement("button");save.textContent="保存";save.className="primary";form.append(save);
- form.onsubmit=async e=>{e.preventDefault();try{
-  await api("rooms/"+item.id+"/required-mods",{required:choices.filter(c=>c.checked).map(c=>c.value)},"PUT");
-  modal.close();await refresh();
- }catch(error){message(error.message,true);}};
- modal.append(form);document.body.append(modal);modal.addEventListener("close",()=>modal.remove());modal.showModal();
-}

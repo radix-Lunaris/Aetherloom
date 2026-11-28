@@ -47,7 +47,7 @@ class ParallelTests(unittest.TestCase):
                     time.sleep(.03);h=path.rsplit('/',1)[1];return (authority.root/'blobs'/h[:2]/h).read_bytes()
                 finally:
                     with lock:active-=1
-            cloud=CloudWorld(api,root/'cache',on_progress=events.append)
+            cloud=CloudWorld(api,root/'cache',on_progress=events.append,workers=4)
             cloud.download('room',root/'checkout')
             self.assertGreaterEqual(maximum,2);self.assertLessEqual(maximum,4)
             self.assertEqual(events[-1]['percent'],100)

@@ -296,16 +296,20 @@ def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_confi
     logs = inside(run, '.aetherloom/logs')
     logs.mkdir(parents=True, exist_ok=True)
     if before_start:before_start()
+    log_path=logs/('game-'+uuid.uuid4().hex+'.log')
     if game_auth:
         from .diagnostics import event
         from .process_log import collect
         from .runtime import hidden_process
         event('game.spawn',mode='online' if managed else 'local',run=run,argc=len(command),game_account='littleskin')
         process=subprocess.Popen(command,cwd=run,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=environment,**hidden_process())
-        return collect(process,logs/('game-'+uuid.uuid4().hex+'.log'),[game_auth.access_token])
-    with (logs / ('game-' + uuid.uuid4().hex + '.log')).open('wb') as output:
+        process.aetherloom_log_path=log_path
+        return collect(process,log_path,[game_auth.access_token])
+    with log_path.open('wb') as output:
         from .runtime import hidden_process
         from .diagnostics import event
         event('game.spawn', mode='online' if managed else 'offline', run=run, argc=len(command))
-        return subprocess.Popen(command, cwd=run, stdout=output, stderr=subprocess.STDOUT,env=environment,**hidden_process())
+        process=subprocess.Popen(command, cwd=run, stdout=output, stderr=subprocess.STDOUT,env=environment,**hidden_process())
+        process.aetherloom_log_path=log_path
+        return process
 
