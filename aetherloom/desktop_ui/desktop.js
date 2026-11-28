@@ -50,11 +50,35 @@ function drawRooms(){
  const target=el("room-list");target.replaceChildren();
  if(!state.user){target.append(button("登录软件账号",openLogin));return;}
  for(const room of state.rooms){
-  const row=node("div",null,"row"),bound=state.bound.includes(room.id);
-  row.append(node("strong",room.name||room.id),node("span",room.host?"Host "+room.host+" · "+room.state:"空闲"),
-   button(bound?"重新绑定":"绑定当前实例",()=>call("bind",{room:room.id})));
+  const card=node("article",null,"room-card"),row=node("div",null,"room-actions");
+  const binding=state.bindings[room.id], bound=Boolean(binding), selected=room.id===state.room;
+  card.classList.toggle("selected",selected);
+  const head=node("div",null,"room-header"), badges=node("div",null,"room-badges");
+  const status=room.state==="ready"&&room.playing?"playing":room.state;
+  const labels={idle:"空闲",preparing:"准备中",ready:"可加入",playing:"游戏中",uploading:"上传中",recovery_required:"等待恢复"};
+  const indicator=node("span",labels[status]||"状态未知","room-badge "+(labels[status]?status:"idle"));
+  const host=node("span","当前 Host："+(status==="idle"||status==="recovery_required"?"—":room.host||"—"),"room-host");
+  badges.append(indicator,host);
+  head.append(node("h2",room.name||room.id),badges);
+  card.append(head);
+  let environment=room.environment;
+  try {
+   const info=JSON.parse(environment);
+   if(info?.minecraft){
+    const loader={neoforge:"NeoForge",forge:"Forge",fabric:"Fabric",quilt:"Quilt",vanilla:"原版"};
+    environment=["Minecraft "+info.minecraft,loader[info.loader]||info.loader,info.loader_version].filter(Boolean).join(" · ");
+   }
+  } catch { /* Older room environments already contain display text. */ }
+  card.append(node("p",(environment||"未设置游戏环境")+" · 所有者 "+(room.owner||"—"),"room-meta"));
+  if(binding){
+   card.append(node("p","本机 "+[binding.version,binding.name].filter(Boolean).join(" · "),"room-meta"));
+   if(binding.world)card.append(node("p","存档 "+binding.world,"room-meta room-directory"));
+  }
+  if(status==="recovery_required")card.append(node("p","上一任 Host 已断开，可按云端副本恢复","room-meta"));
+  row.append(button(selected?"已选中":"设为当前房间",()=>call("select_room",{room:room.id})),
+             button(bound?"重新绑定目录":"绑定当前实例",()=>call("bind",{room:room.id})));
   if(bound){
-   row.append(button("启动",()=>online(room.id)),button("下载首份副本",()=>call("download",{room:room.id})),
+   row.prepend(button("在线启动",()=>online(room.id)),button("下载首份副本",()=>call("download",{room:room.id})),
     button("离线恢复检查",()=>{if(confirm("创建独立副本进行离线检查并提交恢复候选？"))call("recovery",{room:room.id,inspection:true});}));
   }
   row.append(button("成员",async()=>{
@@ -67,8 +91,9 @@ function drawRooms(){
     const candidate=prompt("选择候选 ID\n"+candidates.map(item=>item.id).join("\n"));if(candidates.some(item=>item.id===candidate)&&confirm("用候选生成新的权威存档版本？"))await call("room_admin",{room:room.id,action:"approve",candidate});}),
     button("删除",async()=>{if(confirm("删除共享房间 "+room.name+"？")){await call("room_admin",{room:room.id,action:"delete"});refreshRooms();}}));
   }
-  target.append(row);
+  card.append(row);target.append(card);
  }
+ if(!state.rooms.length)target.append(node("p","暂无共享房间。可从下方发布本地世界。","room-meta"));
 }
 async function online(id){
  const room=state.rooms.find(item=>item.id===id);
@@ -82,28 +107,54 @@ async function online(id){
 }
 function bytes(n=0){const units=["B","KiB","MiB","GiB"];let i=0;while(n>=1024&&i<3){n/=1024;i++;}return n.toFixed(i?1:0)+" "+units[i];}
 function drawNetwork(){
- const net=state.network, target=el("network-content"), summary=node("div",null,"run-status");
- const phase=net.phase, metrics=net.metrics, counts=metrics.path_bytes||{};
- const names={preflight:"核验环境",loading:"加载世界",active:"游戏中",ready:"等待玩家",saving:"正在保存",uploading:"上传存档",failed:"失败",complete:"完成",connecting:"正在连接"};
- summary.append(node("p",(names[phase.phase]||phase.phase||"未启动")+" · "+(phase.role||"未加入")+" · 已打通 "+net.direct+"/"+net.targets+" 个对端"));
- const nat=net.nat;
- summary.append(node("p","网络类型　"+(nat.nat||"未测量"),nat.subtype==="cone"?"chip good":nat.subtype?.startsWith("sym")?"chip relay":""),
-  node("p","入站可达　"+(nat.inbound||"未测量"),["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":nat.filtering==="apdf"?"chip relay":""),
-  node("p","实时速度　↑ "+bytes(metrics.speed_up)+"/s　↓ "+bytes(metrics.speed_down)+"/s"),
-  node("p","累计　↑ "+bytes(metrics.bytes_up)+"（中继 "+bytes(counts.relay?.up)+" / 对端 "+bytes(counts.direct?.up)+"）　↓ "+bytes(metrics.bytes_down)+"（中继 "+bytes(counts.relay?.down)+" / 对端 "+bytes(counts.direct?.down)+"）"));
- const current=node("div",null,"bar");
- for(const [key,label] of [["relay","中继"],["direct","P2P 直连"]]){
-  if(net.peers.some(peer=>peer.paths.includes(key)))current.append(node("span",label,"chip "+key));
- }
- summary.append(current);
- for(const peer of net.peers){
+ const net=state.network, target=el("network-content");
+ const {phase,metrics,nat,peers}=net, counts=metrics.path_bytes||{};
+ const labels={created:"准备启动",preflight:"核验环境",claiming:"申请托管",syncing:"同步世界",connecting:"建立连接",loading:"加载世界",ready:"等待玩家",active:"游戏中",saving:"正在保存",uploading:"上传存档",inspection:"离线检查",failed:"失败",complete:"完成",ended:"已结束"};
+ const active=new Set(peers.flatMap(peer=>peer.paths));
+ const summary=node("section",null,"network-card"), grid=node("dl",null,"network-grid");
+ const field=(label,value,css)=>{
+  const cell=node("dd");
+  if(Array.isArray(value))cell.append(...value);
+  else cell.append(node("span",value??"—",css));
+  grid.append(node("dt",label),cell);
+ };
+ const pathBadges=[["relay","中继"],["direct","P2P 直连"]]
+  .filter(([path])=>active.has(path)).map(([path,label])=>node("span",label,"chip "+path));
+ const latency=(key)=>{
+  const values=peers.map(peer=>peer[key]).filter(Number.isFinite);
+  return values.length?values.map(ms=>Math.round(ms)+" ms").join(" / "):"—";
+ };
+ const room=state.rooms.find(item=>item.id===(phase.room||state.room));
+ const trade=(direction)=>bytes(metrics["bytes_"+direction])+"（中继 "+bytes(counts.relay?.[direction])+" / 直连 "+bytes(counts.direct?.[direction])+"）";
+ field("状态",labels[phase.phase]||"未启动");
+ field("身份",({Host:"主机 Host",Player:"玩家 Player"})[phase.role]||phase.role);
+ field("通路",pathBadges.length?pathBadges:peers.length?"正在建立通路":"未连接");
+ field("网络类型",nat.nat||"未测量",nat.subtype==="cone"?"chip good":nat.subtype?.startsWith("sym")?"chip relay":null);
+ field("入站可达",nat.inbound||"未测量",["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":nat.filtering==="apdf"?"chip relay":null);
+ field("打洞进度",phase.mode==="RELAY"?"仅中继":net.targets?"已打通 "+net.direct+"/"+net.targets+" 个对端":"无打洞目标");
+ field("房间",room?.name||phase.room);
+ field("房间内在线",net.presence==null?"—":net.presence+" 人");
+ field("已加入世界",phase.world_players??"—");
+ field("本地连接",metrics.local_links??"—");
+ field("中转延迟",latency("relay_rtt_ms"));
+ field("对端延迟",latency("direct_rtt_ms"));
+ field("实时速度","↑ "+bytes(metrics.speed_up)+"/s　↓ "+bytes(metrics.speed_down)+"/s");
+ field("累计流量","↑ "+trade("up")+"　↓ "+trade("down"));
+ field("公网映射",nat.public);
+ summary.append(node("h2","运行状态"),grid);
+ const connections=node("section",null,"network-card network-peer-list");
+ connections.append(node("h2","对端连接"));
+ if(!peers.length)connections.append(node("p","暂无活动连接","room-meta"));
+ for(const peer of peers){
   const row=node("div",null,"row");row.append(node("strong",peer.name));
   for(const path of peer.paths){
-   const rtt=peer[path+"_rtt_ms"];row.append(node("span",(path==="relay"?"中继":"直连")+(rtt==null?"":" · "+Math.round(rtt)+" ms"),"chip "+path));
+   const rtt=peer[path+"_rtt_ms"];
+   row.append(node("span",(path==="relay"?"中继":"P2P 直连")+(rtt==null?"":" · "+Math.round(rtt)+" ms"),"chip "+path));
   }
-  row.append(node("span",[peer.direct_endpoint,peer.stage].filter(Boolean).join(" · ")));summary.append(row);
+  if(peer.direct_endpoint||peer.stage)row.append(node("span",[peer.direct_endpoint,peer.stage].filter(Boolean).join(" · "),"room-meta"));
+  connections.append(row);
  }
- target.replaceChildren(summary);
+ target.replaceChildren(summary,connections);
 }
 function openLogin(){
  const form=el("login-form");form.elements.url.value=state.settings.url;el("login").showModal();form.elements.username.focus();
@@ -123,7 +174,7 @@ function draw(){
   el("version-list").replaceChildren(...state.versions.map(v=>{const row=node("div",null,"row"),icon=node("img");icon.alt="";icon.width=32;icon.height=32;const preset=state.instance_icons[v.id];icon.src="avatar-"+(["grass","ore","pumpkin"].includes(preset)?preset:"grass")+".png";row.append(icon,node("strong",v.id),node("span",[v.minecraft,v.loader,v.loader_version].filter(Boolean).join(" · ")),button(v.id===state.version?"已选择":"选择",()=>call("version",{version:v.id})));return row;}));
   el("instance-name").textContent=state.version||"尚未选择实例";
  });
- patch("rooms",[state.rooms,state.bound,state.user],drawRooms);
+ patch("rooms",[state.rooms,state.bindings,state.room,state.user],drawRooms);
  const room=state.user&&state.bound.includes(state.room)&&state.rooms.find(r=>r.id===state.room);
  el("quick-room").textContent=(room?(room.name||room.id):"未绑定")+" ▸";el("quick-room").classList.toggle("unbound",!room);
  el("status").textContent=state.network.phase.message&&state.busy?state.network.phase.message:state.message;

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import threading
 import time
 from urllib.parse import urlsplit
@@ -44,6 +45,9 @@ class Desktop:
         self.streams = {}
         self.metrics = {}
         self.nat = {}
+        self.presence_device = secrets.token_hex(16)
+        self.presence_room = None
+        self.presence_count = None
         self.progress = {}
         self.phase = {}
         self.logs = []
@@ -121,7 +125,8 @@ class Desktop:
         metrics = dict(self.metrics)
         metrics["formatted"] = {key: human_bytes(metrics.get(key)) for key in ("speed_up","speed_down","bytes_up","bytes_down")}
         return dict(peers=list(peers.values()), direct=sum(p["target"] and p["direct"] for p in peers),
-                    targets=sum(p["target"] for p in peers), metrics=metrics, nat=self.nat, phase=self.phase)
+                    targets=sum(p["target"] for p in peers), metrics=metrics, nat=self.nat, phase=self.phase,
+                    presence=self.presence_count if self.presence_room == (self.phase.get("room") or self.data.get("selected_room")) else None)
 
     def snapshot(self):
         with self.lock:
@@ -134,6 +139,8 @@ class Desktop:
                                         for v in self.versions},
                         role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
+                        bindings={room:{key:binding.get(key) for key in ("version","name","world")}
+                                  for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
                         busy=bool(self.job or self.process), progress=self.progress, network=self._network(), logs=self.logs,
@@ -145,7 +152,7 @@ class Desktop:
             "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
             "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout,
             "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
-            "stop": self._stop, "bind": self._bind, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
+            "stop": self._stop, "bind": self._bind, "select_room": self._select_room, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
             "worlds": self._worlds, "publish": self._publish, "room_admin": self._room_admin, "face": self._face, "download": self._download, "prune": self._prune,
             "recovery": self._online, "java": self._pick_java, "java_download": self._java_download,
             "export": self._export, "nat": self._probe, "skin": self._skin,
@@ -336,6 +343,7 @@ class Desktop:
             self.account_file.unlink(missing_ok=True)
             self.api = self.user = None
             self.rooms = []
+            self.presence_room = self.presence_count = None
             self._note("已退出软件账号")
         if api:
             api("/api/logout",{})
@@ -345,8 +353,25 @@ class Desktop:
         if api:
             rooms = api("/api/rooms")
             with self.lock:
+                if self.api is not api:
+                    return
+                self.rooms = rooms
+                room = self.phase.get("room") if self.session else self.data.get("selected_room")
+                previous = self.presence_room
+                bound = room in self.data.get("room_bindings",{})
+            if previous and previous != room:
+                try:
+                    api("/api/rooms/"+previous+"/presence",{"device":self.presence_device,"active":False})
+                except (ValueError,OSError):
+                    pass
+            try:
+                count = api("/api/rooms/"+room+"/presence",{"device":self.presence_device})["online"] if bound else None
+            except (ValueError,OSError):
+                count = None
+            with self.lock:
                 if self.api is api:
-                    self.rooms = rooms
+                    self.presence_room = room if count is not None else None
+                    self.presence_count = count
 
     def _center(self, _body):
         result = self._authenticated()("/api/account-center",{})
@@ -426,6 +451,13 @@ class Desktop:
             if value["id"] == room:
                 return value
         raise ValueError("请刷新并选择共享房间")
+
+    def _select_room(self, body):
+        self._authenticated()
+        room = self._room(body["room"])
+        with self.lock:
+            self.data["selected_room"] = room["id"]
+            self._save()
 
     def _bind(self, body):
         self._authenticated()

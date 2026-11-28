@@ -281,105 +281,89 @@ document.addEventListener("focusin",event=>{
  select.before(filter);
 });
 
-// A sparse cube shell represents a shared world. Canvas keeps the points out
-// of the accessibility tree and avoids hundreds of DOM nodes on every page.
+// Each textured square is a face of the same cube in model space.
 (() => {
   const surfaces = Array.from(document.querySelectorAll(".point-field"), canvas => ({
-    canvas, context: canvas.getContext("2d"), visible: false, width: 0, height: 0,
+    canvas, context: canvas.getContext("2d"), visible: false,
   })).filter(surface => surface.context);
   if (!surfaces.length) return;
 
-  const points=[];
-  const side=19;
-  for(let face=0;face<3;face++)for(let a=0;a<side;a++)for(let b=0;b<side;b++){
-    const u=(a+.5)*2/side-1,v=(b+.5)*2/side-1;
-    const hash=(Math.imul(a+17,60493)^Math.imul(b+31,199903)^face*3733)>>>0;
-    const grass=face===0||b<2+(hash%3);
-    points.push({xyz:face===0?[u,-1,v]:face===1?[1,v,u]:[u,v,1], face,grass,noise:hash%13-6});
+  const definitions = [
+    {origin:[-1,1,1],  u:[2,0,0],  v:[0,0,-2], normal:[0,1,0], material:"grass"},
+    {origin:[-1,-1,-1],u:[2,0,0],  v:[0,0,2],  normal:[0,-1,0],material:"soil"},
+    {origin:[-1,1,1],  u:[2,0,0],  v:[0,-2,0], normal:[0,0,1], material:"side"},
+    {origin:[1,1,-1],  u:[-2,0,0], v:[0,-2,0], normal:[0,0,-1],material:"side"},
+    {origin:[1,1,1],   u:[0,0,-2], v:[0,-2,0], normal:[1,0,0], material:"side"},
+    {origin:[-1,1,-1], u:[0,0,2],  v:[0,-2,0], normal:[-1,0,0],material:"side"},
+  ];
+  const grass = ["#6cae43","#83bd50","#60973b","#77ab44","#93c65d","#588e35"];
+  const soil = ["#92633f","#a7744b","#825539","#a47049","#74513a","#b37d50"];
+  const pixel = (x,y,seed) => (Math.imul(x+19+seed,73856093)^Math.imul(y+37,19349663))>>>0;
+  function texture(material,seed) {
+    const canvas=document.createElement("canvas");
+    const resolution=64;
+    canvas.width=canvas.height=resolution;
+    const brush=canvas.getContext("2d");
+    for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
+      const turf=material==="grass"||material==="side"&&y<13+pixel(x,0,seed)%8;
+      const palette=turf?grass:soil;
+      brush.fillStyle=palette[pixel(x,y,seed)%palette.length];
+      brush.fillRect(x,y,1,1);
+    }
+    return canvas;
+  }
+  const faces=definitions.map((face,index)=>({...face,texture:texture(face.material,index*11)}));
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const elevation=.77, vertical=Math.sin(elevation), horizontal=Math.cos(elevation);
+  let frame=0;
+
+  function paint({canvas,context},angle){
+    const {width,height}=canvas;
+    if(!width||!height)return;
+    const c=Math.cos(angle), s=Math.sin(angle);
+    const scale=Math.min(width,height)*.30;
+    const project=([x,y,z])=>[(x*c-z*s)*scale,((x*s+z*c)*vertical-y*horizontal)*scale];
+    const depth=([x,y,z])=>(x*s+z*c)*horizontal+y*vertical;
+    const light=([x,y,z])=>Math.max(0,-.34*(x*c-z*s)+.76*y+.48*(x*s+z*c));
+    context.clearRect(0,0,width,height);
+    for(const face of faces){
+      if(depth(face.normal)<=0)continue;
+      const [x,y]=project(face.origin), [ux,uy]=project(face.u), [vx,vy]=project(face.v);
+      context.save();
+      context.setTransform(ux,uy,vx,vy,width/2+x,height/2+y);
+      context.imageSmoothingEnabled=false;
+      context.drawImage(face.texture,0,0,1,1);
+      context.fillStyle="rgba(18,22,25,"+(.32-light(face.normal)*.28)+")";
+      context.fillRect(0,0,1,1);
+      context.restore();
+    }
   }
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let frame = 0;
-  let lastDraw = 0;
-  let colors;
-  function updateColors() {
-    const styles = getComputedStyle(document.documentElement);
-    colors = ["--text", "--accent", "--status"].map(color => styles.getPropertyValue(color).trim());
-  }
-
-  function paint(surface, phase) {
-    const {canvas, context, width, height} = surface;
-    if (!width || !height) return;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const scale = Math.min(width * .29, height * .30) * dpr;
-    const cosine = Math.cos(phase), sine = Math.sin(phase);
-    const angle=phase+(surface.dx||0)*.22, c=Math.cos(angle), n=Math.sin(angle);
-    const lightX=surface.dx||-.2,lightY=surface.dy||-.4;
-    const light=document.documentElement.dataset.theme==="light";
-    const projected=points.map(p=>{
-      const [x,y,z]=p.xyz, h=x*c-z*n,depth=x*n+z*c,vertical=y*.89-depth*.44;
-      return {...p,h,vertical,d:y*.44+depth*.89};
-    }).sort((a,b)=>a.d-b.d);
-    const step=scale*2/side;
-    for(const p of projected){
-      const spot=Math.max(0,1-Math.hypot(p.h-lightX,p.vertical-lightY)*.65);
-      const brightness=(p.face===0?46:p.face===1?31:38)+(light?-4:8)+p.noise+spot*11;
-      context.fillStyle="hsl("+(p.grass?92+p.noise:28+p.noise)+" "+(p.grass?45:38)+"% "+brightness+"%)";
-      const size=step*(p.face===0?.77:.81);
-      context.fillRect(canvas.width/2+p.h*scale-size/2,canvas.height/2+p.vertical*scale-size/2,size,size);
-    }
-    context.globalAlpha = 1;
-  }
-
-  function schedule() {
-    if (!frame && !document.hidden && surfaces.some(surface => surface.visible)) {
-      frame = requestAnimationFrame(draw);
+  function schedule(){
+    if(!frame&&!document.hidden&&surfaces.some(surface=>surface.visible)){
+      frame=requestAnimationFrame(now=>{
+        frame=0;
+        for(const surface of surfaces)if(surface.visible)paint(surface,reduced.matches?.66:.66+now*.00042);
+        if(!reduced.matches)schedule();
+      });
     }
   }
-  function draw(now) {
-    frame = 0;
-    if (now - lastDraw >= 40 || reduced.matches) {
-      lastDraw = now;
-      for (const surface of surfaces) {
-        if (surface.visible) paint(surface, reduced.matches ? .66 : .66 + Math.sin(now / 4300) * .32);
-      }
+  const resize=new ResizeObserver(entries=>{
+    for(const {target,contentRect:{width,height}} of entries){
+      const dpr=Math.min(2,devicePixelRatio||1);
+      target.width=Math.round(width*dpr);
+      target.height=Math.round(height*dpr);
     }
-    if (!reduced.matches) schedule();
-  }
-  function redraw() {
-    lastDraw = -Infinity;
     schedule();
-  }
-
-  updateColors();
-  const resize = new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const surface = surfaces.find(item => item.canvas === entry.target);
-      const {width, height} = entry.contentRect;
-      surface.width = width;
-      surface.height = height;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      surface.canvas.width = Math.round(width * dpr);
-      surface.canvas.height = Math.round(height * dpr);
-    }
-    redraw();
   });
-  const visibility = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      surfaces.find(item => item.canvas === entry.target).visible = entry.isIntersecting;
-    }
-    redraw();
+  const visibility=new IntersectionObserver(entries=>{
+    for(const entry of entries)surfaces.find(surface=>surface.canvas===entry.target).visible=entry.isIntersecting;
+    schedule();
   });
-  for (const surface of surfaces) {
-    const parent=surface.canvas.parentElement;
-    parent.addEventListener("pointermove",e=>{const r=parent.getBoundingClientRect();surface.dx=(e.clientX-r.left)/r.width*2-1;surface.dy=(e.clientY-r.top)/r.height*2-1;redraw();});
-    parent.addEventListener("pointerleave",()=>{surface.dx=0;surface.dy=0;redraw();});
-    resize.observe(surface.canvas);
-    visibility.observe(surface.canvas);
+  for(const {canvas} of surfaces){
+    resize.observe(canvas);
+    visibility.observe(canvas);
   }
-  new MutationObserver(() => { updateColors(); redraw(); })
-    .observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
-  document.addEventListener("visibilitychange", redraw);
-  reduced.addEventListener("change", redraw);
+  document.addEventListener("visibilitychange",schedule);
+  reduced.addEventListener("change",schedule);
 })();
