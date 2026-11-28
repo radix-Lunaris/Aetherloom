@@ -219,3 +219,19 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 var(
 @media(max-width:700px){.workspace-footer,.login-footer{display:flex;flex-wrap:wrap}.topbar .breadcrumb{min-width:0;font-size:12px}.topbar{flex-wrap:wrap;padding-block:5px}.login-footer{gap:8px}.account-pop{right:0}}
 
 .avatar img,.preset img{width:100%;height:100%;border-radius:inherit;image-rendering:pixelated}.preset{padding:2px}
+
+[data-theme=light] body {
+  background:
+    radial-gradient(ellipse at 78% 9%, #ffe0c9 0%, transparent 48%),
+    radial-gradient(ellipse at 16% 100%, #dce9e2 0%, transparent 54%),
+    var(--bg);
+}
+[data-theme=light] .login-form-area,
+[data-theme=light] .sidebar,
+[data-theme=light] .surface,
+[data-theme=light] .metric,
+[data-theme=light] .account-pop,
+[data-theme=light] dialog {
+  background:rgb(255 250 242 / 77%);
+  backdrop-filter:blur(18px) saturate(130%);
+}

@@ -298,14 +298,18 @@ document.addEventListener("focusin",event=>{
   ];
   const grass = ["#6cae43","#83bd50","#60973b","#77ab44","#93c65d","#588e35"];
   const soil = ["#92633f","#a7744b","#825539","#a47049","#74513a","#b37d50"];
-  const pixel = (x,y,seed) => (Math.imul(x+19+seed,73856093)^Math.imul(y+37,19349663))>>>0;
+  function pixel(x,y,seed){
+    let hash=Math.imul(x+19+seed,73856093)^Math.imul(y+37,19349663);
+    hash=Math.imul(hash^(hash>>>16),0x45d9f3b);
+    return (hash^(hash>>>16))>>>0;
+  }
   function texture(material,seed) {
     const canvas=document.createElement("canvas");
-    const resolution=64;
+    const resolution=96;
     canvas.width=canvas.height=resolution;
     const brush=canvas.getContext("2d");
     for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
-      const turf=material==="grass"||material==="side"&&y<13+pixel(x,0,seed)%8;
+      const turf=material==="grass"||material==="side"&&y<19+pixel(Math.floor(x/4),0,seed)%9;
       const palette=turf?grass:soil;
       brush.fillStyle=palette[pixel(x,y,seed)%palette.length];
       brush.fillRect(x,y,1,1);
@@ -321,7 +325,7 @@ document.addEventListener("focusin",event=>{
     const {width,height}=canvas;
     if(!width||!height)return;
     const c=Math.cos(angle), s=Math.sin(angle);
-    const scale=Math.min(width,height)*.30;
+    const scale=Math.min(width,height)*.235;
     const project=([x,y,z])=>[(x*c-z*s)*scale,((x*s+z*c)*vertical-y*horizontal)*scale];
     const depth=([x,y,z])=>(x*s+z*c)*horizontal+y*vertical;
     const light=([x,y,z])=>Math.max(0,-.34*(x*c-z*s)+.76*y+.48*(x*s+z*c));
