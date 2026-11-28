@@ -369,3 +369,7 @@ a19 已公开发布，84 项本地测试与 14 项 CI 通过。在隔离 NeoForg
 ### a21 · 换 Host 玩家身份与 LittleSkin
 
 xixi 本机存档的 radix 默认离线 UUID 文件仍有物品，其 LittleSkin 角色 UUID 可与其不同。房间绑定提供独立存档 UUID 与已登录皮肤配置，只按明确 UUID 读取和上传玩家数据。新版隧道元数据传递公开角色 UUID，Host 将服务商签名的皮肤属性加入游戏玩家信息。官方 LittleSkin 测试登录返回 HTTP 403，真实账号验收未完成。隔离 NeoForge 测试覆盖离线与 LittleSkin 混合联机及换 Host。
+
+87 项本地测试、14 项 CI 和单 EXE 自检通过。NeoForge 1.21.1 / 21.1.264 双进程使用本地 RSA 签名皮肤服务，验证离线 Host 与 LittleSkin Player 联机、换 Host、原 Host 重入、物品与经验保存以及游戏实际请求皮肤 PNG。桌面房间角色对话框已验证分开保存两种身份。使用真实账号的传统 authenticate 返回 JSON HTTP 403，原因未确定。
+
+2026-11-29 02:20 上海 ECS 部署 v0.4.0a21，数据库和存档先备份，账号、房间和权威版本摘要核对一致。已验证 xixi 房间权限与存档元数据、HTTPS 和双端口 STUN。a21 已发行三个核验通过的附件，来源提交为 9f7d9e5。私有回执在 .local。
