@@ -298,10 +298,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             managed={r['room'] for r in c.execute('SELECT room FROM managers WHERE actor=?',(user['name'],)).fetchall()}
         result=[dict(r) for r in rows]
         now=time.time()
+        occupied = relay.occupied_rooms(now)
         for room in result:
             if room.get("host") and room["expires"]<=now:
                 room["state"]="recovery_required"
-        for r in result:r['can_manage']=user['role']=='root' or r['owner']==user['name'] or r['id'] in managed
+            room['playing'] = room['state'] == 'ready' and (room['id'], room['epoch']) in occupied
+            room['can_manage'] = user['role']=='root' or room['owner']==user['name'] or room['id'] in managed
         return result
 
     @app.get('/api/rooms/{room}/membership')

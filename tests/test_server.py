@@ -30,6 +30,45 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(recovered.status_code,200)
                 self.assertEqual(recovered.json()["epoch"],lease["epoch"]+1)
 
+    def test_room_playing_is_scoped_to_live_game_stream_and_preserves_join_state(self):
+        import time
+        from aetherloom.relay import Pair
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(directory)
+            add_user(app.state.store, "host", "test-password", "player")
+            with TestClient(app) as client:
+                login = client.post("/api/login", json={"username": "host", "password": "test-password"}).json()
+                headers = {"Authorization": "Bearer "+login["token"]}
+                room = client.post("/api/rooms", headers=headers, json={}).json()["id"]
+                lease = client.post(f"/api/rooms/{room}/claim", headers=headers, json={}).json()
+                client.post(f"/api/rooms/{room}/ready", headers=headers,
+                            json={key: lease[key] for key in ("token", "epoch")}).raise_for_status()
+
+                def room_status():
+                    result = client.get("/api/rooms", headers=headers).json()[0]
+                    self.assertEqual(result["state"], "ready")
+                    return result["playing"]
+
+                pair = Pair(room, lease["epoch"]-1, "host", "guest", channel="network")
+                pair.reports = {actor: {"time": time.time(), "active_path": "direct"} for actor in ("host", "guest")}
+                app.state.relay.pairs[pair.sid] = pair
+                self.assertFalse(room_status())
+                pair.channel = "data"
+                self.assertFalse(room_status())
+                pair.epoch = lease["epoch"]
+                self.assertTrue(room_status())
+                pair.reports["guest"]["time"] -= 15
+                self.assertFalse(room_status())
+                pair.reports["guest"]["time"] = time.time()
+                pair.reports["guest"]["active_path"] = "relay"
+                pair.reports["host"]["active_path"] = "relay"
+                self.assertFalse(room_status())
+                pair.ends.update(host=object(), player=object())
+                self.assertTrue(room_status())
+                pair.ends.clear()
+                self.assertFalse(room_status())
+
     def test_auth_roles_and_lease_upload(self):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);s=app.state.store

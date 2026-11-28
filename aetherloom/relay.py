@@ -51,6 +51,24 @@ class Relay:
         for sid,p in list(self.pairs.items()):
             if not p.ends and time.monotonic()-p.touched>45:self.pairs.pop(sid,None)
 
+    def occupied_rooms(self, now):
+        occupied = set()
+        for pair in self.pairs.copy().values():
+            if pair.channel != 'data' or pair.revoked:
+                continue
+            reports = pair.reports.copy()
+            host = reports.get(pair.host, {})
+            player = reports.get(pair.player, {})
+            paths = host.get('active_path'), player.get('active_path')
+            if now - min(host.get('time', 0), player.get('time', 0)) > 12:
+                continue
+            if paths == ('direct', 'direct') or (
+                all(path in ('relay', 'direct') for path in paths)
+                and 'host' in pair.ends and 'player' in pair.ends
+            ):
+                occupied.add((pair.room, pair.epoch))
+        return occupied
+
     def rename(self,old,new):
         for pair in self.pairs.values():
             if pair.host==old:pair.host=new

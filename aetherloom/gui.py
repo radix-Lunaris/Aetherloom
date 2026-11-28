@@ -16,7 +16,7 @@ import asyncio
 from .launcher import launch, inside, game_uuid
 from . import __version__
 from .runtime import find_runtimes, required_java, choose_java, compatibility, inspect_java,launch_compatibility
-from .environment import describe, encode, validate
+from .environment import decode, describe, encode, validate
 from .game_accounts import GameAccounts
 from .network_status import probe_nat,human_bytes
 from .diagnostics import setup, logger, safe, event, configure as configure_log, LEVELS, export_log
@@ -38,6 +38,16 @@ PRIMARY=("#2f6bff","#5b8cff")
 PRIMARY_HOVER=("#1f57e0","#7aa2ff")
 SELECTED=("#e4ecff","#2b3550")
 DANGER=("#c8342b","#ff8580")
+
+
+ROOM_BADGES = {
+    "idle": ("空闲", SECONDARY),
+    "preparing": ("准备中", ("#9b5100", "#ffbd68")),
+    "ready": ("可加入", ACCENT),
+    "playing": ("游戏中", ("#15704b", "#75dba8")),
+    "uploading": ("上传中", ("#6c3aba", "#c5a4ff")),
+    "recovery_required": ("待恢复", DANGER),
+}
 
 
 def apply_widget_theme():
@@ -1122,9 +1132,26 @@ class Window(ctk.CTk):
                 row=ctk.CTkFrame(self.room_list,fg_color=SURFACE,corner_radius=8);row.pack(fill="x",padx=8,pady=5)
                 self.room_rows[item['id']]=(row,signature)
                 top=ctk.CTkFrame(row,fg_color='transparent');top.pack(fill='x',padx=14,pady=(10,4))
-                self.label(top,item.get('name') or item['id'][:12],14,bold=True).pack(side='left')
-                self.label(top,("Host "+item["host"]) if item.get("host") else "当前无 Host",12,ACCENT).pack(side='right')
-                self.label(row,(item.get('environment') or '未设置环境')+' · 所有者 '+item['owner']+' · '+({'idle':'可接管','preparing':'准备中','recovery_required':'Host 已断开 · 可按云端副本恢复','ready':'可加入','uploading':'上传中'}.get(item['state'],item['state'])),11,MUTED).pack(anchor='w',padx=14)
+                state = item['state']
+                badge = 'playing' if state == 'ready' and item.get('playing') else state
+                status, color = ROOM_BADGES.get(badge, ('状态未知', SECONDARY))
+                host = item.get('host') if state not in ('idle', 'recovery_required') else None
+                badges = ctk.CTkFrame(top, fg_color='transparent')
+                badges.pack(side='right', padx=(12, 0))
+                ctk.CTkFrame(badges, width=8, height=8, corner_radius=4, fg_color=color).pack(side='left', padx=(0, 7))
+                self.label(badges, status, 12, color, bold=True).pack(side='left', padx=(0, 14))
+                self.label(badges, '当前 Host：', 12, SECONDARY).pack(side='left')
+                self.label(badges, host or '—', 12, color, bold=bool(host)).pack(side='left')
+                self.label(top, item.get('name') or item['id'][:12], 14, bold=True).pack(side='left')
+                environment = item.get('environment')
+                version = decode(environment or '')
+                if version:
+                    loader = {'neoforge': 'NeoForge', 'forge': 'Forge', 'fabric': 'Fabric', 'quilt': 'Quilt', 'vanilla': '原版'}
+                    parts = ('Minecraft '+version['minecraft'], loader.get(version['loader'], version['loader']), version['loader_version'])
+                    environment = ' '.join(part for part in parts if part)
+                self.label(row, (environment or '未设置环境')+' · 所有者 '+item['owner'], 11, MUTED).pack(anchor='w', padx=14)
+                if state == 'recovery_required':
+                    self.label(row, '上一任 Host 已断开，可按云端副本恢复', 11, MUTED).pack(anchor='w', padx=14)
                 bound=self.bindings.get(item['id'])
                 if bound:
                     hint=self.label(row,'本机 '+bound['version']+' · '+bound['name']+'\n存档 '+bound['world'],11,MUTED)
