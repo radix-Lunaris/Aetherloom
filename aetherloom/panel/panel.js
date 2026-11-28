@@ -313,6 +313,7 @@ document.addEventListener("focusin",event=>{
   const faces=definitions.map((face,index)=>{
     const seed=index*997;
     const bins=Array.from({length:10},()=>[]);
+    const luminous=[];
     for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
       const value=noise(x,y,seed);
       if(value%12<4)continue;
@@ -320,12 +321,28 @@ document.addEventListener("focusin",event=>{
       const jitterX=.18+((value>>>9)&31)/50;
       const jitterY=.18+((value>>>15)&31)/50;
       const group=(turf?0:5)+(value>>>22)%5;
-      bins[group].push([(x+jitterX)/resolution,(y+jitterY)/resolution,((value>>>4)&7)/7]);
+      const point=[(x+jitterX)/resolution,(y+jitterY)/resolution,((value>>>4)&7)/7];
+      bins[group].push(point);
+      if(noise(x,y,seed+311)%101<(turf?5:3))luminous.push(point);
     }
-    return {...face,bins};
+    return {...face,bins,luminous};
   });
+  function glowSprite(tint){
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=24;
+    const brush=canvas.getContext("2d");
+    const glow=brush.createRadialGradient(12,12,0,12,12,12);
+    glow.addColorStop(0,"#fffbe8");
+    glow.addColorStop(.19,tint);
+    glow.addColorStop(.47,tint+"65");
+    glow.addColorStop(1,tint+"00");
+    brush.fillStyle=glow;
+    brush.fillRect(0,0,24,24);
+    return canvas;
+  }
+  const glows={grass:glowSprite("#b9f488"),soil:glowSprite("#ffd39a")};
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const elevation=.77, vertical=Math.sin(elevation), horizontal=Math.cos(elevation);
+  const elevation=.42, vertical=Math.sin(elevation), horizontal=Math.cos(elevation);
   let frame=0;
   let lastDraw=-Infinity;
 
@@ -350,6 +367,15 @@ document.addEventListener("focusin",event=>{
       const centerX=width/2+x,centerY=height/2+y;
       const lightness=light(face.normal);
       const alpha=(.48+lightness*.43)*Math.min(1,facing*3.4);
+      const glowRadius=Math.max(2.2,Math.min(5.4,scale*.023));
+      context.globalAlpha=(lightMode?.44:.83)*Math.min(1,facing*3.4);
+      for(let i=0;i<face.luminous.length;i+=small?3:1){
+        const [u,v,variation]=face.luminous[i];
+        const rx=centerX+u*ux+v*vx, ry=centerY+u*uy+v*vy;
+        const r=glowRadius*(.74+variation*.4);
+        const sprite=face.material==="grass"||face.material==="side"&&v<.23?glows.grass:glows.soil;
+        context.drawImage(sprite,rx-r,ry-r,r*2,r*2);
+      }
       for(let i=0;i<face.bins.length;i++){
         context.fillStyle=colors[i];
         context.globalAlpha=alpha;
@@ -373,7 +399,7 @@ document.addEventListener("focusin",event=>{
         frame=0;
         if(reduced.matches||now-lastDraw>=30){
           lastDraw=now;
-          for(const surface of surfaces)if(surface.visible)paint(surface,reduced.matches?.66:.66+now*.00042);
+          for(const surface of surfaces)if(surface.visible)paint(surface,reduced.matches?.66:.66+now*.00017);
         }
         if(!reduced.matches)schedule();
       });
