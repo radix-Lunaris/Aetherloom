@@ -147,7 +147,7 @@ el("login").addEventListener("submit",async e=>{
  panelAccess=(await api("panel/access")).access;
  document.querySelectorAll("[data-view]").forEach(b=>b.hidden=b.dataset.view==="settings"?!panelAccess:role==="player");
  if(!["root","admin"].includes(role)&&!panelAccess){await api("logout",{});token="";throw new Error("该账号没有服务器面板权限");}
- el("admin-option").disabled=role!=="root";await refresh();el("actor").textContent=result.username;el("actor-role").textContent=role==="root"?"Root · 服务器所有者":"Admin · 服务器管理员";
+ el("admin-option").disabled=role!=="root";await refresh();el("actor").textContent=result.username;el("actor-initial").textContent=Array.from(result.username)[0]?.toUpperCase()||"A";el("actor-role").textContent=role==="root"?"Root · 服务器所有者":"Admin · 服务器管理员";
  showView(role==="player"?"settings":"overview");el("workspace").hidden=false;el("login-section").hidden=true;message("登录成功");}
  catch(error){if(token){try{await api("logout",{});}catch{}token="";}message(error.message,true);}
  finally{button.disabled=false;button.textContent="登录控制中心 →";}
@@ -183,7 +183,7 @@ setTimeout(autoRefresh,5000);
   const system = matchMedia("(prefers-color-scheme: dark)");
   const modes = ["system","light","dark"];
   const labels = {system:"跟随系统",light:"亮色",dark:"暗色"};
-  let mode = localStorage.getItem("appearance") || "system";
+  let mode = localStorage.getItem("appearance") || "dark";
   function paint() {
     document.documentElement.dataset.theme = mode === "system" ? (system.matches ? "dark" : "light") : mode;
     control.textContent = labels[mode];
@@ -249,3 +249,114 @@ document.addEventListener("focusin",event=>{
  });
  select.before(filter);
 });
+
+// A sparse cube shell represents a shared world. Canvas keeps the points out
+// of the accessibility tree and avoids hundreds of DOM nodes on every page.
+(() => {
+  const surfaces = Array.from(document.querySelectorAll(".point-field"), canvas => ({
+    canvas, context: canvas.getContext("2d"), visible: false, width: 0, height: 0,
+  })).filter(surface => surface.context);
+  if (!surfaces.length) return;
+
+  const points = [];
+  const side = 12;
+  for (let x = 0; x <= side; x++) {
+    for (let y = 0; y <= side; y++) {
+      for (let z = 0; z <= side; z++) {
+        const boundaries = Number(x === 0 || x === side) +
+          Number(y === 0 || y === side) + Number(z === 0 || z === side);
+        if (!boundaries || (boundaries === 1 && (x + y + z) % 2)) continue;
+        points.push({
+          xyz: [x, y, z].map(value => value / side * 2 - 1),
+          edge: boundaries > 1,
+          hot: x + y + z > side * 2 && (x + 2 * y + z) % 4 === 0,
+        });
+      }
+    }
+  }
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let frame = 0;
+  let lastDraw = 0;
+  let colors;
+  function updateColors() {
+    const styles = getComputedStyle(document.documentElement);
+    colors = ["--text", "--accent", "--status"].map(color => styles.getPropertyValue(color).trim());
+  }
+
+  function paint(surface, phase) {
+    const {canvas, context, width, height} = surface;
+    if (!width || !height) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const scale = Math.min(width * .29, height * .30) * dpr;
+    const cosine = Math.cos(phase), sine = Math.sin(phase);
+    const projected = points.map(({xyz: [x, y, z], edge, hot}) => {
+      const horizontal = x * cosine - z * sine;
+      const depth = x * sine + z * cosine;
+      const vertical = y * .91 - depth * .41;
+      const distance = y * .41 + depth * .91;
+      const lens = 1 + distance * .08;
+      return {horizontal, vertical, distance, lens, edge, hot};
+    }).sort((a, b) => a.distance - b.distance);
+    for (const point of projected) {
+      const visible = point.distance > 0;
+      context.fillStyle = colors[point.hot && visible ? 1 : point.edge && visible ? 2 : 0];
+      context.globalAlpha = point.edge && visible ? .94 : visible ? .54 : .17;
+      const radius = Math.max(.75, Math.min(2.2, scale / 72)) * point.lens;
+      context.beginPath();
+      context.arc(canvas.width / 2 + point.horizontal * point.lens * scale,
+        canvas.height / 2 + point.vertical * point.lens * scale, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
+
+  function schedule() {
+    if (!frame && !document.hidden && surfaces.some(surface => surface.visible)) {
+      frame = requestAnimationFrame(draw);
+    }
+  }
+  function draw(now) {
+    frame = 0;
+    if (now - lastDraw >= 40 || reduced.matches) {
+      lastDraw = now;
+      for (const surface of surfaces) {
+        if (surface.visible) paint(surface, reduced.matches ? .66 : .66 + Math.sin(now / 4300) * .32);
+      }
+    }
+    if (!reduced.matches) schedule();
+  }
+  function redraw() {
+    lastDraw = -Infinity;
+    schedule();
+  }
+
+  updateColors();
+  const resize = new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const surface = surfaces.find(item => item.canvas === entry.target);
+      const {width, height} = entry.contentRect;
+      surface.width = width;
+      surface.height = height;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      surface.canvas.width = Math.round(width * dpr);
+      surface.canvas.height = Math.round(height * dpr);
+    }
+    redraw();
+  });
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      surfaces.find(item => item.canvas === entry.target).visible = entry.isIntersecting;
+    }
+    redraw();
+  });
+  for (const surface of surfaces) {
+    resize.observe(surface.canvas);
+    visibility.observe(surface.canvas);
+  }
+  new MutationObserver(() => { updateColors(); redraw(); })
+    .observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+  document.addEventListener("visibilitychange", redraw);
+  reduced.addEventListener("change", redraw);
+})();
