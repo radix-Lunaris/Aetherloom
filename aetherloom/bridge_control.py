@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class BridgeControl:
-    def __init__(self,world,identity,inspect=False,join=None,config_dir=None,game_name=None,backend='bridge',auth_mode='offline',adapter='1.20.1-forge',name_data=None):
+    def __init__(self,world,identity,inspect=False,join=None,config_dir=None,game_name=None,backend='bridge',auth_mode='offline',adapter='1.20.1-forge',name_data=None,skins=False):
         self.world=Path(world).resolve();self.identity=identity
         self.game_name=game_name
         self.name_data=name_data
@@ -18,6 +18,7 @@ class BridgeControl:
         self.error=None;self.world_players=None
         self.backend=backend;self.capabilities=set();self.component=None
         self.peer_identities={}
+        self.skin_properties={}
         self.poll_count=0
         control=self
         class Handler(BaseHTTPRequestHandler):
@@ -30,6 +31,9 @@ class BridgeControl:
                 return secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+control.token)
             def do_GET(self):
                 if not self.authorized():self.reply(403,{});return
+                if self.path.startswith('/textures/'):
+                    value = control.skin_properties.get(self.path.rsplit('/',1)[1])
+                    self.reply(200, {'textures':value});return
                 if self.path.startswith('/identity/by-uuid/'):
                     try:identity=str(uuid.UUID(self.path[len('/identity/by-uuid/'):]))
                     except ValueError:self.reply(400,{});return
@@ -79,6 +83,7 @@ class BridgeControl:
         self.config.parent.mkdir(parents=True,exist_ok=True)
         data={'endpoint':'http://127.0.0.1:'+str(self.server.server_port),
             'token':self.token,'world':str(self.world),'inspect':inspect,'identity':self.identity,'auth_mode':auth_mode,'adapter':adapter}
+        if skins:data['skins']=True
         if join:data['join']=join
         if name_data:data['legacy_name']=name_data
         self.config.write_text(json.dumps(data),encoding='utf-8')

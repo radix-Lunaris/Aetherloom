@@ -112,6 +112,12 @@ public final class Agent {
             instrumentation.addTransformer(new LoaderTransformer(aliases,earlyProfile,legacy,config.containsKey("legacy_name")));
             names.clear();names.putAll(aliases);directHooks=true;
         }
+        if(!directHooks && Boolean.parseBoolean(config.getProperty("skins"))) {
+            instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(new File(Agent.class.getProtectionDomain().getCodeSource().getLocation().toURI())));
+            Class<?> bootstrap=Class.forName("online.superyk7hero.aetherloom.agent.BootstrapHooks",true,null);
+            bootstrap.getField("playerSkin").set(null,(Consumer<Object>)Agent::skinBeforeJoin);
+            instrumentation.addTransformer(new PlayerSkinTransformer());
+        }
         Thread worker=new Thread(()->{
             try {
                 long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(10);
@@ -285,8 +291,10 @@ public final class Agent {
                 return profile;
             }
             if(profile==hostProfile)return profile;
-            if(!loaded && UUID.fromString(config.getProperty("identity")).equals(profileId(profile))) {hostProfile=profile;return profile;}
-            return resolveProfile(profile,registeredUuid(profile));
+            if(!loaded && UUID.fromString(config.getProperty("identity")).equals(profileId(profile))) {
+                hostProfile=withSkin(profile);return hostProfile;
+            }
+            return withSkin(resolveProfile(profile,registeredUuid(profile)));
         }catch(Throwable error){fail(error);throw new IllegalStateException("Managed peer identity rejected",error);}
     }
     static void serverLifecycle(Object server,String phase) {
@@ -332,11 +340,48 @@ public final class Agent {
         if(!id.equals(profileId(profile)))throw new IllegalStateException("UUID application failed");
         return profile;
     }
+    static void skinBeforeJoin(Object player) {
+        try {
+            Object profile=call(player,"getGameProfile");
+            Object signed=withSkin(profile);
+            if(signed!=profile)replaceProfileField(player,"gameProfile",profile,signed);
+        } catch(Exception error){System.err.println("AETHERLOOM_AGENT_SKIN_UNAVAILABLE "+error.getClass().getSimpleName());}
+    }
+    static Object withSkin(Object profile) {
+        if(!Boolean.parseBoolean(config.getProperty("skins")))return profile;
+        try {
+            String response=request("/textures/"+profileId(profile),null);
+            java.util.regex.Matcher match=java.util.regex.Pattern.compile(
+                "\\\"textures\\\"\\s*:\\s*\\\"([A-Za-z0-9+/=]+)\\.([A-Za-z0-9+/=]+)\\\"").matcher(response);
+            if(!match.find())return profile;
+            ClassLoader loader=profile.getClass().getClassLoader();
+            Class<?> multimap=Class.forName("com.google.common.collect.Multimap",false,loader);
+            Class<?> property=Class.forName("com.mojang.authlib.properties.Property",false,loader);
+            Object texture=property.getConstructor(String.class,String.class,String.class).newInstance("textures",match.group(1),match.group(2));
+            boolean record=profile.getClass().getSuperclass().getName().equals("java.lang.Record");
+            Object properties=call(profile,record?"properties":"getProperties");
+            if(record) {
+                Class<?> mutable=Class.forName("com.google.common.collect.LinkedHashMultimap",false,loader);
+                Object copied=mutable.getMethod("create",multimap).invoke(null,properties);
+                multimap.getMethod("removeAll",Object.class).invoke(copied,"textures");
+                multimap.getMethod("put",Object.class,Object.class).invoke(copied,"textures",texture);
+                Object replacement=properties.getClass().getConstructor(multimap).newInstance(copied);
+                return profile.getClass().getConstructor(UUID.class,String.class,properties.getClass())
+                    .newInstance(profileId(profile),profileName(profile),replacement);
+            }
+            multimap.getMethod("removeAll",Object.class).invoke(properties,"textures");
+            multimap.getMethod("put",Object.class,Object.class).invoke(properties,"textures",texture);
+            System.out.println("AETHERLOOM_AGENT_SIGNED_SKIN_ATTACHED");
+        } catch(Exception error) {
+            System.err.println("AETHERLOOM_AGENT_SKIN_UNAVAILABLE "+error.getClass().getSimpleName());
+        }
+        return profile;
+    }
     static void verifyIdentity(Object profile) throws Exception {
         UUID id=registeredUuid(profile);
         if(!id.equals(profileId(profile)) && profile.getClass().getSuperclass().getName().equals("java.lang.Record"))
             throw new IllegalStateException("Loader login cannot replace this immutable profile");
-        resolveProfile(profile,id);
+        withSkin(resolveProfile(profile,id));
     }
     static void configurationIdentity(Object event) throws Exception {
         if(config.containsKey("join") || Boolean.parseBoolean(config.getProperty("inspect")))return;

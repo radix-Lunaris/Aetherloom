@@ -62,6 +62,7 @@ class SharedSession:
         self.room,self.binding,self.notify=room,binding,notify
         self.backend=None;self.name_data=None
         self.game_accounts=game_accounts;self.game_auth=None
+        self.skin_service=None;self.local_skin=None;self.peer_skins={}
         self.confirm_recovery=confirm_recovery;self.process=None;self.stop=False
         self.path_states={};self.data_states={}
         self.session_info={'room':room,'role':'待确认','phase':'created','mode':'AUTO','host':None,'epoch':None,'lan_port':None,'players':0,'message':'尚未开始连接'}
@@ -110,14 +111,48 @@ class SharedSession:
                     kwargs.pop('quick_play')
                     open_world = True
             kwargs.update(agent_jar=assets()/'aetherloom-agent.jar',agent_config=agent_config(self.bridge, open_world=open_world, host_presets=b.get("host_presets")))
-        if self.game_auth:kwargs.update(game_auth=self.game_auth,authlib_jar=assets()/'authlib-injector.jar')
-        process=launch(b['root'],b['version'],b['java'],b['name'],b['run'],int(b['memory']),options=b,custom_uuid=b.get('uuid'),before_start=self.guard.check if self.guard else None,managed=True,**kwargs)
+        if self.skin_service:
+            kwargs.update(skin_service=self.skin_service,authlib_jar=assets()/'authlib-injector.jar',
+                          skin_identity=self.game_auth is not None)
+        elif self.backend=='bridge' and self.game_auth and self.save_uuid()==self.game_auth.uuid:
+            kwargs.update(game_auth=self.game_auth,authlib_jar=assets()/'authlib-injector.jar')
+        process=launch(b['root'],b['version'],b['java'],b['name'],b['run'],int(b['memory']),options=b,custom_uuid=self.save_uuid(),before_start=self.guard.check if self.guard else None,managed=True,**kwargs)
         self.process=process;self.notify('process',process)
         return process
 
     def control(self,*args,**kwargs):
         environment=describe(self.binding['root'],self.binding['version'])
-        return BridgeControl(*args,backend=self.backend,adapter=environment['minecraft']+'-'+environment['loader'],name_data=self.name_data,**kwargs)
+        control = BridgeControl(*args,backend=self.backend,adapter=environment['minecraft']+'-'+environment['loader'],name_data=self.name_data,skins=bool(self.skin_service),**kwargs)
+        if self.local_skin:
+            control.skin_properties[str(uuid.UUID(self.save_uuid()))] = self.local_skin
+        return control
+
+    def save_uuid(self):
+        return game_uuid(self.binding['name'], self.binding.get('save_uuid') or self.binding.get('uuid'))
+
+    async def register_peer(self, identity):
+        self.bridge.register_peer(identity)
+        if not self.skin_service:
+            return
+        key = str(uuid.UUID(identity['uuid']))
+        skin = identity.get('skin_uuid')
+        if skin:
+            if self.peer_skins.get(skin) is None:
+                self.peer_skins[skin] = await asyncio.to_thread(self.load_skin, skin)
+            self.bridge.skin_properties[key] = self.peer_skins[skin]
+        else:
+            self.bridge.skin_properties.pop(key,None)
+
+    def load_skin(self, identity):
+        from .game_accounts import skin_property
+        try:
+            value = skin_property(identity)
+        except (OSError, ValueError, KeyError, TypeError):
+            self.notify('status', 'LittleSkin 皮肤查询失败，游戏继续使用默认皮肤')
+            return None
+        if not value:
+            self.notify('status', 'LittleSkin 角色未返回已签名的皮肤')
+        return value
 
     async def wait_for_historical_game_exit(self,version):
         if version not in CALAMUS_VANILLA_RELEASES | FABRIC_114_RELEASES:
@@ -134,7 +169,21 @@ class SharedSession:
         if self.binding.get('game_account'):
             if not self.game_accounts:raise ValueError('缺少LittleSkin账号，请重新登录')
             b=self.binding
-            self.game_auth=await asyncio.to_thread(self.game_accounts.refresh,b['game_account'],b['name'],b['uuid'])
+            self.game_auth=await asyncio.to_thread(self.game_accounts.refresh,b['game_account'],b.get('skin_name',b['name']),b.get('skin_role_uuid',b['uuid']))
+
+    async def prepare_skins(self, *, host=False):
+        from .game_accounts import ISSUER, skin_metadata
+        if self.backend != 'agent' or self.name_data or (host and self.binding.get('host_presets',{}).get('official_auth')):
+            return
+        if self.game_auth:
+            self.skin_service = (self.game_auth.issuer, self.game_auth.metadata)
+            if host:
+                self.local_skin = await asyncio.to_thread(self.load_skin, self.game_auth.uuid)
+        else:
+            try:
+                self.skin_service = (ISSUER, await asyncio.to_thread(skin_metadata))
+            except (OSError,ValueError,TypeError):
+                self.notify('status', 'LittleSkin 皮肤服务不可用，本次联机继续使用默认皮肤')
 
     def install_control(self,run):
         if self.backend=='agent':
@@ -199,13 +248,16 @@ class SharedSession:
             if room['host'] and room['expires']>time.time():
                 if room['state']!='ready':raise ValueError('Host正在准备或上传，列表会自动更新，请稍后再在线启动')
                 self.state('connecting',role='Player',message='发现现有Host，正在建立本地代理')
-                identity=game_uuid(self.binding['name'],self.binding.get('uuid'))
-                port=await self.network.listen(self.room,{'name':self.binding['name'],'uuid':identity})
+                await self.prepare_skins()
+                identity=self.save_uuid()
+                peer={'name':self.binding['name'],'uuid':identity}
+                if self.game_auth and self.skin_service:peer['skin_uuid']=self.game_auth.uuid
+                port=await self.network.listen(self.room,peer)
                 self.notify('status','已建立本地联机代理，正在启动加入游戏')
                 b=self.binding
                 jar=assets()/'aetherloom-bridge-0.1.1.jar'
                 if self.backend=='bridge' and not jar.is_file():raise ValueError('交付包缺少Forge联机Bridge')
-                self.bridge=self.control(b['world'],game_uuid(b['name'],b.get('uuid')),join='127.0.0.1:'+str(port),config_dir=Path(b['run'])/'.aetherloom/control')
+                self.bridge=self.control(b['world'],identity,join='127.0.0.1:'+str(port),config_dir=Path(b['run'])/'.aetherloom/control')
                 self.state('loading',message='正在启动游戏；等待连接与身份确认')
                 await asyncio.to_thread(self.game,bridge_file=self.bridge.config)
                 deadline=time.monotonic()+self.start_timeout
@@ -260,9 +312,15 @@ class SharedSession:
                 head=await asyncio.to_thread(self.cloud.download,self.room,world)
                 if self.stop:raise ValueError('已取消在线启动')
                 if head!=lease['head']:raise ValueError('云端版本与租约基准不一致')
-                identity=game_uuid(b['name'],b.get('uuid'))
+                identity=self.save_uuid()
+                await self.prepare_skins(host=True)
                 self.notify('status','权威存档同步完成，正在校验玩家数据并启动世界')
                 await asyncio.to_thread(repair,world,b['java'],identity,name_data=self.name_data)
+                if not self.name_data:
+                    player_record = str(uuid.UUID(identity))+'.dat'
+                    directories = (world/'playerdata', world/'players/data')
+                    if not any((folder/player_record).is_file() for folder in directories):
+                        self.notify('status','当前存档 UUID '+str(uuid.UUID(identity))+' 没有历史玩家记录，将使用新背包')
                 if self.stop:raise ValueError('已取消在线启动')
                 self.bridge=self.control(world,identity,game_name=b['name'])
                 pending.parent.mkdir(parents=True,exist_ok=True)
@@ -291,7 +349,7 @@ class SharedSession:
                 if self.bridge.saved.is_set() or self.process.poll() is not None:
                     raise ValueError('世界在联机就绪前已退出，本地存档保留')
                 self.guard.check()
-                host_task=self.network.spawn(self.network.host(self.room,self.bridge.port,on_identity=self.bridge.register_peer,
+                host_task=self.network.spawn(self.network.host(self.room,self.bridge.port,on_identity=self.register_peer,
                     max_players=host_limits.get("players"),allowed_players=host_limits["allowlist"]))
                 await asyncio.to_thread(self.api,base+'/ready',credentials)
                 promoted=True
@@ -377,7 +435,7 @@ class OfflineInspection(SharedSession):
         pending=source/'.aetherloom/pending-session.json'
         if not pending.is_file():raise ValueError('此绑定目录没有待恢复的Host会话')
         original=json.loads(pending.read_text(encoding='utf-8'))
-        identity=game_uuid(self.binding['name'],self.binding.get('uuid'))
+        identity=self.save_uuid()
         if original['identity']!=identity:raise ValueError('离线检查需要使用原Host的离线游戏身份；请先调整并重新绑定')
         if original.get('candidate'):raise ValueError('恢复候选已上传：'+original['candidate']+'，请等待实例管理员审批')
         world=source.parent/('Aetherloom-Recovery-'+uuid.uuid4().hex)

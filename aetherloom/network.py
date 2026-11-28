@@ -229,7 +229,8 @@ class Network:
                 return
             active_players[player]=active_players.get(player,0)+1
             try:
-                if on_identity and info.get('identity'):on_identity(info['identity'])
+                if on_identity and info.get('identity'):
+                    await on_identity(info['identity'])
                 reader,writer=await asyncio.open_connection('127.0.0.1',port)
                 await self.run_stream(info,reader,writer)
             finally:

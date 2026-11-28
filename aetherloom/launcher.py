@@ -112,7 +112,7 @@ def game_uuid(name, custom_uuid=None):
         raise LaunchError('UUID 格式无效：请填写32位十六进制或带连字符的标准UUID；不能全部为零') from None
 
 
-def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=None,game_auth=None,options=None):
+def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=None,game_auth=None,options=None,skin_identity=False):
     root, java = Path(root).resolve(), Path(java).resolve()
     run = Path(run_dir or root).resolve()
     if not root.is_dir() or not run.is_dir():
@@ -120,6 +120,9 @@ def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=No
     if game_auth:
         from .game_accounts import profile
         profile({'name':name,'id':game_auth.uuid})
+    elif skin_identity:
+        from .game_accounts import profile
+        profile({'name':name,'id':game_uuid(name,custom_uuid)})
     elif not re.fullmatch("[A-Za-z0-9_]{1,16}", name):
         raise LaunchError("Invalid offline name")
     identity=game_uuid(name,custom_uuid)
@@ -271,7 +274,7 @@ def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=No
                 target.write_bytes(z.read(entry))
     return [str(java), f"-Xmx{memory}M", *jvm, main_class, *game], run
 
-def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_config=None, before_start=None, managed=False, game_auth=None,authlib_jar=None, **kwargs):
+def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_config=None, before_start=None, managed=False, game_auth=None,authlib_jar=None, skin_service=None, **kwargs):
     command, run = prepare(*args, game_auth=game_auth,**kwargs)
     environment=None
     if agent_jar or agent_config:
@@ -287,10 +290,13 @@ def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_confi
     if bridge_file:
         environment=dict(os.environ,AETHERLOOM_BRIDGE_FILE=str(bridge_file))
     if game_auth:
+        skin_service = (game_auth.issuer, game_auth.metadata)
+    if skin_service:
         import base64
+        issuer, metadata = skin_service
         if not authlib_jar or not Path(authlib_jar).is_file():raise LaunchError('交付包缺少外置登录组件')
-        command[1:1]=['-javaagent:'+java_path(Path(authlib_jar).resolve())+'='+game_auth.issuer,
-                      '-Dauthlibinjector.yggdrasil.prefetched='+base64.b64encode(json.dumps(game_auth.metadata).encode()).decode('ascii')]
+        command[1:1]=['-javaagent:'+java_path(Path(authlib_jar).resolve())+'='+issuer,
+                      '-Dauthlibinjector.yggdrasil.prefetched='+base64.b64encode(json.dumps(metadata).encode()).decode('ascii')]
     if bridge_file or managed:
         command.insert(1,'-Dsharedplayerdata.disable=true')
     logs = inside(run, '.aetherloom/logs')

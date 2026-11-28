@@ -8,12 +8,13 @@ import sys
 import threading
 import time
 import tkinter as tk
+import uuid
 from tkinter import filedialog, messagebox
 import urllib.error
 import urllib.request
 import customtkinter as ctk
 import asyncio
-from .launcher import launch, inside, game_uuid
+from .launcher import launch, inside, game_uuid, offline_uuid
 from . import __version__
 from .runtime import find_runtimes, required_java, choose_java, compatibility, inspect_java,launch_compatibility
 from .environment import decode, describe, encode, validate
@@ -633,7 +634,7 @@ class Window(ctk.CTk):
         elif key:
             p=self.game_accounts.public(key)
             if self.values['uuid'].get() and game_uuid(self.values['name'].get(),self.values['uuid'].get())!=p['id']:
-                if not messagebox.askyesno('切换游戏身份','LittleSkin使用角色真实UUID。原离线背包不会自动迁移或合并；共享房间需要重新绑定。继续？',parent=self):self.refresh_game_accounts();return
+                if not messagebox.askyesno('切换个人游戏身份','个人启动将使用 LittleSkin 角色 UUID。共享房间可在「房间角色」选择皮肤并沿用原来的存档 UUID。继续？',parent=self):self.refresh_game_accounts();return
             if not old:self.offline_identity=(self.values['name'].get(),self.values['uuid'].get())
             self.values['name'].set(p['name']);self.values['uuid'].set(p['id'])
         elif old:
@@ -1159,7 +1160,8 @@ class Window(ctk.CTk):
                 buttons=ctk.CTkFrame(row,fg_color='transparent');buttons.pack(fill='x',padx=14,pady=10)
                 for title,callback in [('在线启动',lambda r=item:self.play_room(r)),('选中',lambda r=item:self.select_room(r)),('绑定目录',lambda r=item:self.bind_room(r)),('成员',lambda r=item:self.room_members(r))]:
                     self.button(buttons,title,callback,width=80).pack(side='left',padx=(0,8))
-                bound=self.bindings.get(item['id'])
+                if bound:
+                    self.button(buttons,'房间角色',lambda r=item:self.room_identity(r),width=80).pack(side='left',padx=(0,8))
                 if bound and (Path(bound['world'])/'.aetherloom/pending-session.json').is_file():
                     self.button(buttons,'恢复检查',lambda r=item:self.inspect_room(r),width=85).pack(side='left',padx=(0,8))
                 if item.get('can_manage') or item['owner']==self.cloud_user or self.cloud_role=='root':
@@ -1266,8 +1268,55 @@ class Window(ctk.CTk):
             import uuid
             target=target.with_name(target.name+'-'+uuid.uuid4().hex[:8])
         b['world']=str(target)
+        if b.get('game_account') and b.get('control_backend') != 'bridge' and not name_data_identity(b,environment['minecraft']):
+            previous = self.bindings.get(room['id'], {})
+            if previous.get('name') == b['name']:
+                b['save_uuid'] = game_uuid(previous['name'], previous.get('save_uuid') or previous.get('uuid'))
+            else:
+                b['save_uuid'] = offline_uuid(b['name'])
         self.bindings[room['id']]=b;self.selected_room=room['id'];self.save()
         self.cloud_task('/api/rooms/'+room['id']+'/join',lambda _:self.note('本地环境已绑定，可以点击此房间的开始'),{})
+
+    def room_identity(self, room):
+        if self.shared or self.launching or (self.process and self.process.poll() is None):
+            self.note('请先保存退出游戏，再修改房间角色', True)
+            return
+        binding = self.bindings[room['id']]
+        if (Path(binding['world'])/'.aetherloom/pending-session.json').is_file():
+            self.note('当前目录有待恢复存档，请先使用原身份检查', True)
+            return
+        dialog=ctk.CTkToplevel(self);dialog.title('房间角色');dialog.geometry('550x370');dialog.configure(fg_color=BG);dialog.transient(self)
+        self.label(dialog, room.get('name') or room['id'], 19, bold=True).pack(anchor='w', padx=24, pady=(24,8))
+        self.label(dialog, '存档角色  '+binding['name'], 14, bold=True).pack(anchor='w', padx=24, pady=6)
+        self.label(dialog, '存档 UUID 决定背包、位置和经验。更换皮肤可继续使用原有 UUID。', 13, MUTED, wraplength=500).pack(anchor='w',padx=24,pady=6)
+        previous=game_uuid(binding['name'],binding.get('save_uuid') or binding.get('uuid'))
+        value=tk.StringVar(value=str(uuid.UUID(previous)))
+        ctk.CTkEntry(dialog,textvariable=value,height=40).pack(fill='x',padx=24,pady=8)
+        choices={'沿用房间已绑定的皮肤':None,'默认皮肤':''}
+        for key in self.game_accounts.rows:
+            profile=self.game_accounts.public(key)
+            choices['LittleSkin · '+profile['name']+' · '+profile['id'][:8]]=key
+        picker=ChoiceMenu(dialog,values=list(choices),width=430);picker.set(next((label for label,key in choices.items() if key and key==binding.get('game_account')),next(iter(choices))));picker.pack(fill='x',padx=24,pady=8)
+        def save_identity():
+            try:identity=game_uuid(binding['name'],value.get())
+            except ValueError as error:self.note(str(error),True);return
+            if identity!=previous and not messagebox.askyesno('更改房间存档 UUID','游戏将读取该 UUID 对应的存档记录。请确认这是你之前使用的 UUID。继续？',parent=dialog):return
+            updated=dict(binding,save_uuid=identity)
+            selected=choices[picker.get()]
+            if selected is not None:
+                updated['game_account']=selected
+                if selected:
+                    profile=self.game_accounts.public(selected)
+                    updated.update(skin_name=profile['name'],skin_role_uuid=profile['id'])
+                else:
+                    updated.pop('skin_name',None)
+                    updated.pop('skin_role_uuid',None)
+            self.bindings[room['id']]=updated
+            if not self.save():self.bindings[room['id']]=binding;return
+            dialog.destroy();self.rooms();self.note('已更新房间的存档 UUID 和皮肤设置')
+        buttons=ctk.CTkFrame(dialog,fg_color='transparent');buttons.pack(fill='x',padx=24,pady=14)
+        self.button(buttons,'同名离线 UUID',lambda:value.set(str(uuid.UUID(offline_uuid(binding['name'])))),width=135).pack(side='left')
+        self.button(buttons,'保存',save_identity,width=90).pack(side='right')
 
     def delete_room(self,room):
         if messagebox.askyesno('删除共享房间','删除 '+(room.get('name') or room['id'])+'？\n本地游戏目录不删除。活动Host必须先正常退出。',parent=self):

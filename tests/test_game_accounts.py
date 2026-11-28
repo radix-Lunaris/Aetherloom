@@ -1,4 +1,4 @@
-import io,json,os,tempfile,unittest,uuid
+import base64,io,json,os,tempfile,unittest,uuid
 from pathlib import Path
 from types import SimpleNamespace
 from aetherloom.game_accounts import GameAccounts,GameAuth,dpapi,ISSUER,profile
@@ -56,6 +56,30 @@ class AccountTests(unittest.TestCase):
         external=encode(dict(environment,authentication='littleskin'))
         self.assertEqual(decode(external),environment);self.assertEqual(authentication(external),'littleskin')
         self.assertEqual(authentication('1.20.1 Forge47.4.22'),'offline')
+
+    def test_managed_save_uuid_is_independent_of_littleskin_role(self):
+        from aetherloom.launcher import offline_uuid
+        from aetherloom.shared_session import SharedSession
+        session = SharedSession.__new__(SharedSession)
+        session.binding = {'name':'radix','uuid':ID,'game_account':'account'}
+        self.assertEqual(session.save_uuid(), ID)
+        session.binding['save_uuid'] = offline_uuid('radix')
+        self.assertNotEqual(session.save_uuid(), ID)
+        self.assertEqual(session.save_uuid(), offline_uuid('radix'))
+
+    def test_signed_skin_lookup_uses_provider_uuid_and_rejects_mismatched_payload(self):
+        from aetherloom.game_accounts import skin_property
+        data = {'profileId': ID, 'textures': {'SKIN': {'url': 'https://littleskin.cn/texture/example'}}}
+        signature = base64.b64encode(b'fixture signature').decode()
+        def api(path, *, timeout):
+            self.assertEqual(path, '/sessionserver/session/minecraft/profile/'+ID+'?unsigned=false')
+            self.assertEqual(timeout, 4)
+            value = base64.b64encode(json.dumps(data).encode()).decode()
+            return {'id': ID, 'properties': [{'name': 'textures','value': value,'signature': signature}]}
+        texture = skin_property(ID, api)
+        self.assertTrue(texture.endswith('.'+signature))
+        data['profileId'] = uuid.uuid4().hex
+        self.assertIsNone(skin_property(ID, api))
 
     def test_game_output_redaction_across_chunks(self):
         class Stream:

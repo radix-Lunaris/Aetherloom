@@ -10,6 +10,7 @@ public final class BootstrapHooks {
     public static volatile BiConsumer<Object,String> lifecycle;
     public static volatile UnaryOperator<Object> identity;
     public static volatile Runnable clientTick;
+    public static volatile java.util.function.Consumer<Object> playerSkin;
     private static final ThreadLocal<Object> saving=new ThreadLocal<Object>();
     public static void beginSave(Object server){saving.set(server);}
     public static void saved(){Object server=saving.get();saving.remove();if(server!=null)server(server,"saved");}
@@ -20,6 +21,10 @@ public final class BootstrapHooks {
         UnaryOperator<Object> callback=identity;
         if(callback==null)throw new IllegalStateException("Identity controller unavailable");
         return callback.apply(value);
+    }
+    public static void attachSkin(Object player) {
+        java.util.function.Consumer<Object> callback=playerSkin;
+        if(callback!=null)callback.accept(player);
     }
     public static void tickClient() {
         Runnable callback=clientTick;

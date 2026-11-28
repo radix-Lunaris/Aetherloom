@@ -1,6 +1,5 @@
-# Aetherloom v0.4.0a20
+# Aetherloom v0.4.0a21
 
-- Web 面板统一采用受 Lattice 点阵启发的深墨色背景、橙色操作与冰蓝状态样式，重构登录、概况、共享房间、会话流、账号和设置页面。
-- 登录与概况用原生 Canvas 绘制点阵立方体，支持系统减少动态效果偏好。桌面和移动布局均支持深浅主题。
-- 桌面共享房间卡片右上角显示彩色状态灯和当前 Host。有玩家联机时显示「游戏中」，房间仍可加入。
-- 参考 [点阵 Lattice](https://ruiqichenbiec.github.io/design-systems/#lattice)。
+- 共享房间新增「房间角色」，可分别配置存档 UUID 和 LittleSkin 皮肤。换 Host 时继续读取同一个 UUID 对应的背包、经验和位置。
+- NeoForge 等受管会话可传递 LittleSkin 的已签名皮肤。离线玩家和 LittleSkin 玩家可以混合联机。
+- 接管时，如果所选 UUID 在权威存档中没有历史玩家记录，运行日志会指出。既有身份不自动迁移或合并。

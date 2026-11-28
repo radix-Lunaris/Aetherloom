@@ -92,10 +92,20 @@ class Relay:
                 player=profile({'name':identity['name'],'id':game_uuid(identity['name'],identity.get('uuid'))})
             except (ValueError,TypeError,KeyError):
                 raise HTTPException(400,'游戏身份名称或 UUID 无效') from None
+            skin_uuid = identity.get('skin_uuid')
             identity={'name':player['name'],'uuid':player['id']}
+            if skin_uuid is not None:
+                try:
+                    parsed_skin = uuid.UUID(skin_uuid)
+                    if parsed_skin.int == 0:
+                        raise ValueError('Nil UUID')
+                    identity['skin_uuid']=str(parsed_skin)
+                except (ValueError,TypeError,AttributeError):
+                    raise HTTPException(400,'LittleSkin 角色 UUID 无效') from None
             for pair in self.pairs.values():
                 if pair.room!=room or pair.epoch!=r['epoch'] or not pair.identity:continue
-                if pair.player==actor and pair.identity!=identity:raise HTTPException(409,'当前会话不能变更游戏身份')
+                if pair.player==actor and (pair.identity['name'], pair.identity['uuid'])!=(identity['name'], identity['uuid']):
+                    raise HTTPException(409,'当前会话不能变更游戏身份')
                 if pair.player!=actor and (pair.identity['name'].lower()==identity['name'].lower() or pair.identity['uuid']==identity['uuid']):
                     raise HTTPException(409,'游戏名称或UUID已被当前会话其他成员使用')
         group=next((p for p in self.pairs.values() if p.room==room and p.epoch==r['epoch'] and p.host==r['host'] and p.player==actor and p.channel=='network'),None)

@@ -1,6 +1,7 @@
 """LittleSkin game accounts, separate from Aetherloom software credentials."""
 from dataclasses import dataclass,field
-import json,os,re,secrets,threading,urllib.request,urllib.error,uuid
+import base64,json,os,re,secrets,threading,urllib.request,urllib.error,uuid
+from functools import lru_cache
 from pathlib import Path
 
 ISSUER='https://littleskin.cn/api/yggdrasil'
@@ -8,11 +9,12 @@ ISSUER='https://littleskin.cn/api/yggdrasil'
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise ValueError('LittleSkin认证请求不允许重定向')
 
-def request(path,body=None):
-    if path and not re.fullmatch(r'/authserver/(authenticate|refresh|invalidate)',path):raise ValueError('Unknown authentication endpoint')
+def request(path,body=None,*,timeout=25):
+    if path and not re.fullmatch(r'/authserver/(authenticate|refresh|invalidate)|/sessionserver/session/minecraft/profile/[a-f0-9]{32}\?unsigned=false',path):
+        raise ValueError('Unknown authentication endpoint')
     query=urllib.request.Request(ISSUER+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json','User-Agent':'Aetherloom'})
     try:
-        with urllib.request.build_opener(NoRedirect()).open(query,timeout=25) as response:
+        with urllib.request.build_opener(NoRedirect()).open(query,timeout=timeout) as response:
             data=response.read(256*1024+1)
             if len(data)>256*1024:raise ValueError('LittleSkin响应过大')
             return json.loads(data) if data else {}
@@ -20,6 +22,35 @@ def request(path,body=None):
         # Never echo a provider response that might contain credentials.
         raise ValueError('LittleSkin登录失败或授权过期（HTTP '+str(error.code)+'），请检查账号并重新登录') from None
     except (OSError,urllib.error.URLError):raise ValueError('无法连接LittleSkin，请检查网络后重试') from None
+
+@lru_cache(maxsize=1)
+def skin_metadata():
+    metadata = request('', timeout=4)
+    if not isinstance(metadata.get('skinDomains'),list) or not metadata.get('signaturePublickey'):
+        raise ValueError('LittleSkin皮肤服务元数据无效')
+    return metadata
+
+
+def skin_property(identity, api=request):
+    identity = uuid.UUID(identity).hex
+    response = api('/sessionserver/session/minecraft/profile/'+identity+'?unsigned=false', timeout=4)
+    if not response or uuid.UUID(response['id']).hex != identity:
+        return None
+    for entry in response.get('properties', []):
+        if entry.get('name') != 'textures':
+            continue
+        value, signature = entry.get('value'), entry.get('signature')
+        if not (isinstance(value,str) and isinstance(signature,str) and 0 < len(value) <= 8192 and 0 < len(signature) <= 2048):
+            continue
+        try:
+            textures = json.loads(base64.b64decode(value, validate=True))
+            base64.b64decode(signature, validate=True)
+            if uuid.UUID(textures['profileId']).hex == identity and textures.get('textures',{}).get('SKIN'):
+                return value+'.'+signature
+        except (ValueError, TypeError, KeyError):
+            continue
+    return None
+
 
 def profile(value):
     name=value['name'];identity=uuid.UUID(value['id']).hex

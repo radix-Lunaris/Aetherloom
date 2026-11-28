@@ -70,11 +70,11 @@
 
 在“本地游戏→Minecraft游戏账号”点击“添加LittleSkin”，填写LittleSkin邮箱或角色名、密码，登录后从下拉菜单选择角色并保存。密码不保存；Windows用当前用户DPAPI加密登录令牌。游戏名称与UUID由角色决定，不能再手动覆盖。退出账号会清除本地授权。
 
-个人启动可直接使用所选角色。共享联机时，所有成员都须使用对应LittleSkin角色；管理员先正常结束Host，在“管理共享房间”将游戏身份模式改为“LittleSkin外置登录”，然后各成员重新绑定。新发布的世界按发布者所选账号类型声明模式。
+个人启动可直接使用所选角色。Agent 共享联机支持离线和 LittleSkin 角色混用。Aetherloom 账号继续管理房间与隧道权限；LittleSkin 的公开签名材质用于显示皮肤。
 
-旧离线UUID与LittleSkin角色UUID通常不同，原背包不会按昵称自动迁移或合并。切换前保留世界版本，按明确身份核对玩家数据。LittleSkin房间仍使用Aetherloom软件账号的成员/隧道权限，游戏端额外执行LittleSkin会话验证。
+在「共享房间 → 房间角色」核对存档 UUID 并选择已登录的 LittleSkin 皮肤。原来使用默认离线身份的玩家可选「同名离线 UUID」；使用过自定义 UUID 的玩家应填写原值。换皮肤和换 Host 都沿用保存的存档 UUID。旧绑定保留原值，客户端不会按昵称迁移或合并存档。
 
-组件已内嵌单EXE，不必另装皮肤Mod/JAR。Java仍识别电脑已有安装。此功能无需修改既有ECS数据库；外置房间认证声明存放在原环境元数据中，客户端版本需一致升级。软件不收集或上传LittleSkin凭据至ECS。
+皮肤组件随单文件 EXE 交付，房间成员应使用支持签名材质的新客户端。服务器记录联机 UUID 与可选的公开 LittleSkin 角色 UUID，LittleSkin 凭据只在客户端使用。第三方皮肤 Mod 可自行覆盖游戏原生的材质显示。
 
 官方说明：https://manual.littlesk.in/yggdrasil/client 。传统Yggdrasil账号密码登录已接入；OAuth/Passkey暂未接入。实际账号授权和你的皮肤仍需在GUI验证。
 
