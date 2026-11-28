@@ -204,3 +204,18 @@ dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 var(
   .metric { padding: 10px; }
   .page-heading { align-items: center; }
 }
+
+.login-shell{width:100%;max-width:none;min-height:100dvh;border:0}
+.topbar{justify-content:flex-start}.topbar .connection{margin-left:auto}
+.account-menu{position:relative}.account-menu button{display:flex;align-items:center;gap:.55rem}
+#account-toggle{background:transparent;border:0;padding:.3rem}
+.account-pop{position:absolute;z-index:8;right:0;min-width:150px;padding:8px;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 32px #101b2026;border-radius:8px}.account-pop small{padding:8px}.account-pop button{width:100%;margin-top:4px}
+.avatar,.preset{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:7px;background:var(--bg);color:var(--text);font-size:16px}
+.person-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.person-row strong{margin-right:auto;overflow-wrap:anywhere}.person-row select{width:auto;max-width:42%}
+#avatar-options{display:flex;gap:5px;flex-wrap:wrap}.preset[aria-pressed=true]{outline:2px solid var(--status)}
+.chip{display:inline-block;padding:4px 8px;border-radius:5px;background:var(--surface);border:1px solid var(--line);font-size:13px}.chip.direct{color:#167745;background:#c5f6dd}.chip.relay{color:#814500;background:#ffe6ab}
+[data-theme=dark] .chip.direct{color:#72e2a0;background:#153d2a}[data-theme=dark] .chip.relay{color:#f5c36a;background:#3e3121}
+.login-footer [data-icp],.workspace-footer [data-icp]{display:inline;overflow-wrap:anywhere}
+@media(max-width:700px){.workspace-footer,.login-footer{display:flex;flex-wrap:wrap}.topbar .breadcrumb{min-width:0;font-size:12px}.topbar{flex-wrap:wrap;padding-block:5px}.login-footer{gap:8px}.account-pop{right:0}}
+
+.avatar img,.preset img{width:100%;height:100%;border-radius:inherit;image-rendering:pixelated}.preset{padding:2px}

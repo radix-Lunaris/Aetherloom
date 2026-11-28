@@ -2,7 +2,10 @@ import ipaddress
 import re
 
 def validate_entry(value):
-    if set(value)!={"address","domain","port","path","icp"}:
+    value = {"session_seconds": 300, **value}
+    if type(value["session_seconds"]) != int or not 1 <= value["session_seconds"] <= 2592000:
+        raise ValueError("会话有效期应在 1 秒至 30 天之间")
+    if set(value)!={"address","domain","port","path","icp","session_seconds"}:
         raise ValueError("面板设置字段不完整")
     value=dict(value)
     value["address"]=str(ipaddress.IPv4Address(value["address"]))

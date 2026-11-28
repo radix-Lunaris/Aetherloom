@@ -11,7 +11,7 @@ from .panel_entry import validate_entry
 def agent(operation,**args):
     try:
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:
-            sock.settimeout(12)
+            sock.settimeout(50)
             sock.connect("/run/aetherloom-panel/control.sock")
             sock.sendall((json.dumps(dict(operation=operation,**args))+"\n").encode())
             result=json.loads(sock.makefile("rb").readline(8192))
@@ -43,18 +43,11 @@ def install(app,store,authenticate,audit):
         return result
 
     @app.post("/api/panel/settings")
-    def stage(body:dict,user=Depends(authenticate)):
+    def apply_settings(body:dict,user=Depends(authenticate)):
         if capability(user)!="edit":raise HTTPException(403,"需要面板修改权限")
         value=validate_entry(body)
-        result=agent("stage",settings=value)
-        with store.connect() as c:audit(c,user["name"],"panel_stage","panel",{"fields":list(value)})
-        return result
-
-    @app.post("/api/panel/confirm")
-    def confirm(request:Request,user=Depends(authenticate)):
-        if capability(user)!="edit":raise HTTPException(403,"需要面板修改权限")
-        result=agent("confirm",proof=request.headers.get("x-aetherloom-entry",""))
-        with store.connect() as c:audit(c,user["name"],"panel_confirm","panel",{})
+        result=agent("apply",settings=value)
+        with store.connect() as c:audit(c,user["name"],"panel_apply","panel",{"fields":list(value)})
         return result
 
     @app.put("/api/panel/grants/{actor}")

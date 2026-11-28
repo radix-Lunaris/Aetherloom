@@ -1,0 +1,730 @@
+"""Local WebView controller. Only the packaged launcher page receives this API."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from urllib.parse import urlsplit
+import webbrowser
+
+from .cloud import API, CloudWorld, LeaseGuard
+from .diagnostics import configure, event, export_log, safe, setup
+from .environment import describe, encode, validate
+from .game_accounts import GameAccounts, dpapi, skin_metadata, ISSUER
+from .gui import Settings, physical_memory_mib
+from .launcher import game_uuid, inside, launch, manifest
+from .runtime import choose_java, find_runtimes, inspect_java, launch_compatibility, required_java
+from .shared_session import OfflineInspection, SharedSession, assets, repair
+
+DEFAULT_URL = "https://artherlink.superyk7hero.online:47192"
+OPTIONS = ("java", "java_mode", "run", "memory", "window_width", "window_height", "fullscreen", "icon", "isolation")
+TERMINAL = {"ended", "closed", "reset"}
+
+
+class Desktop:
+    def __init__(self, directory=None):
+        self.settings = Settings(directory)
+        self.data = self.settings.data
+        self.directory = self.settings.path.parent
+        self.directory.mkdir(parents=True, exist_ok=True)
+        setup(self.directory / "logs")
+        self.account_file = self.directory / "server-login.bin"
+        self.skin_accounts = GameAccounts(self.directory)
+        self.window = None
+        self.lock = threading.RLock()
+        self.job = None
+        self.session = None
+        self.process = None
+        self.game_log = None
+        self.api = None
+        self.user = None
+        self.rooms = []
+        self.streams = {}
+        self.metrics = {}
+        self.nat = {}
+        self.progress = {}
+        self.phase = {}
+        self.logs = []
+        self.message = "准备就绪"
+        self.versions = []
+        self.mod_updates = {}
+        self.faces = {}
+        if "desktop_roles" not in self.data:
+            roles = {key: {"name": name} for key, name in self.data.get("offline_profiles", {}).items()}
+            for old in [self.data, *self.data.get("room_bindings", {}).values()]:
+                if not old.get("name"):
+                    continue
+                try:
+                    identity = game_uuid(old["name"], old.get("save_uuid") or old.get("uuid"))
+                except ValueError:
+                    continue
+                role = roles.setdefault(identity, {"name": old["name"]})
+                if old.get("game_account"):
+                    role["skin"] = old["game_account"]
+                if old is self.data:
+                    self.data["desktop_role"] = identity
+            self.data["desktop_roles"] = roles
+        self.data.setdefault("game_roots", [self.data["root"]] if self.data.get("root") else [])
+        self.data.setdefault("desktop_role", next(iter(self.data["desktop_roles"]), ""))
+        self.data.setdefault("url", DEFAULT_URL)
+        self.data.setdefault("transfer_workers", 32)
+        self.data.setdefault("memory", 4096)
+        self._scan()
+        self._save()
+
+    def _save(self):
+        self.settings.save(self.data)
+
+    def _note(self, message):
+        self.message = safe(message)
+        self.logs = (self.logs + [time.strftime("%H:%M:%S") + "  " + self.message])[-300:]
+        event("desktop.status", message=self.message)
+
+    def _notify(self, kind, value):
+        with self.lock:
+            if kind == "process":
+                self.process = value
+                self.game_log = getattr(value, "aetherloom_log_path", None)
+            elif kind == "session":
+                self.phase = value
+            elif kind == "progress":
+                self.progress = value
+            elif kind == "network":
+                key = value.get("session_id")
+                if value.get("channel") == "metrics":
+                    self.metrics = value
+                elif value.get("switch_phase") in TERMINAL:
+                    self.streams.pop(key, None)
+                elif key and value.get("peer"):
+                    self.streams[key] = value
+            else:
+                self._note(value)
+
+    def _network(self):
+        from .network_status import human_bytes
+        peers = {}
+        for state in self.streams.values():
+            peer = peers.setdefault(state["peer"], {"name": state["peer"], "paths": [], "target": False, "direct": False})
+            peer["target"] |= state.get("mode", "AUTO") != "RELAY"
+            peer["direct"] |= bool(state.get("direct_ready"))
+            path = state.get("active_path")
+            if path in ("relay", "direct") and state.get(path + "_ready") and path not in peer["paths"]:
+                peer["paths"].append(path)
+            for key in ("direct_endpoint", "direct_rtt_ms", "relay_rtt_ms", "stage"):
+                if state.get(key) not in (None, ""):
+                    peer[key] = state[key]
+        metrics = dict(self.metrics)
+        metrics["formatted"] = {key: human_bytes(metrics.get(key)) for key in ("speed_up","speed_down","bytes_up","bytes_down")}
+        return dict(peers=list(peers.values()), direct=sum(p["target"] and p["direct"] for p in peers),
+                    targets=sum(p["target"] for p in peers), metrics=metrics, nat=self.nat, phase=self.phase)
+
+    def snapshot(self):
+        with self.lock:
+            if self.process and self.process.poll() is not None:
+                self._note(f"游戏进程已退出 ({self.process.returncode})")
+                self.process = None
+            return dict(versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
+                        version=self.data.get("version",""), roles=self.data["desktop_roles"], faces=self.faces,
+                        role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
+                        bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
+                        bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
+                                        for room,binding in self.data.get("room_bindings",{}).items()},
+                        busy=bool(self.job or self.process), progress=self.progress, network=self._network(), logs=self.logs,
+                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","transfer_workers","log_level","host_presets")},
+                        physical_memory=(physical_memory_mib() or (16384,16384))[0])
+
+    def invoke(self, action, payload):
+        handlers = {
+            "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
+            "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout,
+            "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
+            "stop": self._stop, "bind": self._bind, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
+            "worlds": self._worlds, "publish": self._publish, "room_admin": self._room_admin, "face": self._face, "download": self._download, "prune": self._prune,
+            "recovery": self._online, "java": self._pick_java, "java_download": self._java_download,
+            "export": self._export, "nat": self._probe, "skin": self._skin,
+        }
+        try:
+            return {"value": handlers[action](payload)}
+        except (ValueError, OSError, RuntimeError, KeyError) as error:
+            with self.lock:
+                self._note(str(error))
+            return {"error": safe(str(error))}
+
+    def _idle(self):
+        if self.job or (self.process and self.process.poll() is None):
+            raise ValueError("请先结束当前游戏或任务")
+
+    def _work(self, operation, complete=None):
+        with self.lock:
+            self._idle()
+            self.job = object()
+            self.progress = {}
+            self.phase = {}
+            self._note("正在准备")
+        def worker():
+            try:
+                result = operation()
+                with self.lock:
+                    if complete:
+                        complete(result)
+            except Exception as error:
+                with self.lock:
+                    self._note(str(error))
+            finally:
+                with self.lock:
+                    self.job = None
+                    self.session = None
+                    self.streams.clear()
+                    self.metrics.update(speed_up=0, speed_down=0)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _dialog(self, kind, **kwargs):
+        import webview
+        return self.window.create_file_dialog(getattr(webview.FileDialog, kind), **kwargs) or ()
+
+    def _scan(self):
+        self.versions = []
+        root = self.data.get("root")
+        directory = Path(root) / "versions" if root else None
+        if directory and directory.is_dir():
+            for item in sorted(directory.iterdir()):
+                if item.is_dir() and (item / (item.name + ".json")).is_file():
+                    try:
+                        self.versions.append({"id":item.name, **describe(root, item.name)})
+                    except (ValueError, OSError, KeyError):
+                        continue
+        ids = [item["id"] for item in self.versions]
+        if self.data.get("version") not in ids:
+            self.data["version"] = ids[0] if ids else ""
+
+    def _pick_root(self, _payload):
+        chosen = self._dialog("FOLDER")
+        if chosen:
+            root = str(Path(chosen[0]).resolve())
+            if not (Path(root) / "versions").is_dir():
+                raise ValueError("请选择包含 versions 文件夹的游戏根目录")
+            if root not in self.data["game_roots"]:
+                self.data["game_roots"].append(root)
+            self._select_root({"root":root})
+
+    def _profile_key(self):
+        return self.data.get("root","") + "|" + self.data.get("version","")
+
+    def _switch(self, fields):
+        with self.lock:
+            self._idle()
+            profiles = self.data.setdefault("local_profiles",{})
+            profiles.setdefault(self._profile_key(),{}).update({k:self.data.get(k,"") for k in OPTIONS})
+            self.data.update(fields)
+            self._scan()
+            profile = profiles.get(self._profile_key(),{})
+            for key in OPTIONS:
+                defaults = {"java_mode":"auto","memory":4096,"fullscreen":"0","isolation":"auto"}
+                self.data[key] = profile.get(key,defaults.get(key,""))
+            self._save()
+
+    def _select_root(self, body):
+        if body["root"] not in self.data["game_roots"]:
+            raise ValueError("未知游戏根目录")
+        self._switch({"root":body["root"]})
+
+    def _select_version(self, body):
+        if body["version"] not in [v["id"] for v in self.versions]:
+            raise ValueError("未知游戏版本")
+        self._switch({"version":body["version"]})
+
+    def _role(self, body):
+        with self.lock:
+            self._idle()
+            roles = self.data["desktop_roles"]
+            key = body.get("id")
+            mode = body.get("mode")
+            if mode == "delete":
+                roles.pop(key)
+                if self.data["desktop_role"] == key:
+                    self.data["desktop_role"] = next(iter(roles), "")
+            elif mode == "select":
+                if key not in roles:
+                    raise ValueError("离线角色不存在")
+                self.data["desktop_role"] = key
+            else:
+                name = body["name"].strip()
+                if not re.fullmatch(r"[A-Za-z0-9_]{1,16}",name):
+                    raise ValueError("离线名称须为 1–16 个英文字母、数字或下划线")
+                new = game_uuid(name, body.get("uuid"))
+                if new != key and new in roles:
+                    raise ValueError("这个 UUID 已属于现有角色")
+                old = roles.pop(key, {})
+                roles[new] = {**old,"name":name}
+                self.data["desktop_role"] = new
+            self._save()
+
+    def _settings(self, body):
+        with self.lock:
+            self._idle()
+            allowed = {*OPTIONS,"url","theme","transfer_workers","log_level","host_presets"}
+            if body.keys()-allowed:
+                raise ValueError("未知设置")
+            if "url" in body and not self._server_url(body["url"]):
+                raise ValueError("请输入有效的 HTTPS 服务地址")
+            if "memory" in body and not 512 <= int(body["memory"]) <= 65536:
+                raise ValueError("内存范围为 512–65536 MiB")
+            if "transfer_workers" in body and not 1 <= int(body["transfer_workers"]) <= 256:
+                raise ValueError("传输线程数范围为 1–256")
+            if "host_presets" in body:
+                from .game_control import validate_host_settings
+                validate_host_settings(body["host_presets"])
+            self.data.update(body)
+            if "log_level" in body:
+                configure(body["log_level"])
+            self._save()
+
+    def _server_url(self, value):
+        parts = urlsplit(value)
+        return parts.scheme == "https" and parts.hostname and not (parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"))
+
+    def _login(self, body):
+        url = body["url"].rstrip("/")
+        if not self._server_url(url):
+            raise ValueError("请输入有效的 HTTPS 服务地址")
+        def login():
+            result = API(url,"")("/api/login",{"username":body["username"],"password":body["password"],"remember":bool(body.get("remember"))})
+            api = API(url,result["token"])
+            return api,api("/api/me")
+        def done(result):
+            self.api,self.user = result
+            self.data["url"] = url
+            self._save()
+            if body.get("remember"):
+                value = dpapi(json.dumps({"url":url,"token":self.api.token}).encode())
+                temp = self.account_file.with_suffix(".tmp")
+                temp.write_bytes(value)
+                os.replace(temp,self.account_file)
+            else:
+                self.account_file.unlink(missing_ok=True)
+            self._note("软件账号已登录")
+        self._work(login,done)
+
+    def _restore(self):
+        if not self.account_file.is_file():
+            return
+        def restore():
+            saved = json.loads(dpapi(self.account_file.read_bytes(),True))
+            if not self._server_url(saved["url"]):
+                raise ValueError("保存的服务器地址无效")
+            api = API(saved["url"],saved["token"])
+            return api,api("/api/me")
+        def done(result):
+            self.api,self.user = result
+        self._work(restore,done)
+
+    def _logout(self, _body):
+        with self.lock:
+            if self.job:
+                raise ValueError("请先结束当前任务，再退出软件账号")
+            api = self.api
+            self.account_file.unlink(missing_ok=True)
+            self.api = self.user = None
+            self.rooms = []
+            self._note("已退出软件账号")
+        if api:
+            api("/api/logout",{})
+
+    def _refresh(self, _body):
+        api = self.api
+        if api:
+            rooms = api("/api/rooms")
+            with self.lock:
+                if self.api is api:
+                    self.rooms = rooms
+
+    def _center(self, _body):
+        result = self._authenticated()("/api/account-center",{})
+        if urlsplit(result["url"]).scheme != "https":
+            raise ValueError("用户中心入口无效")
+        webbrowser.open_new_tab(result["url"])
+
+    def _authenticated(self):
+        if not self.api:
+            raise ValueError("请先登录 Aetherloom")
+        return self.api
+
+    def _binding(self):
+        root, version = self.data.get("root"), self.data.get("version")
+        if not root or not version:
+            raise ValueError("请先选择游戏目录及实例")
+        identity = self.data["desktop_role"]
+        role = self.data["desktop_roles"].get(identity)
+        if not role:
+            raise ValueError("请先创建并选择离线角色")
+        isolated = inside(Path(root),"versions/"+version)
+        isolation = self.data.get("isolation","auto")
+        run = self.data.get("run") or (isolated if isolation == "on" or isolation == "auto" and any((isolated / name).is_dir() for name in ("mods","saves","config")) else root)
+        return {**{key:self.data.get(key,"") for key in OPTIONS},"root":root,"version":version,"run":str(run),
+                "name":role["name"],"uuid":identity,"skin_account":role.get("skin"),"control_backend":"agent",
+                "memory":int(self.data.get("memory") or 4096),"java_mode":self.data.get("java_mode") or "auto",
+                "transfer_workers":int(self.data["transfer_workers"]),"host_presets":self.data.get("host_presets",{})}
+
+    def _java(self,binding):
+        java = binding["java"]
+        if binding["java_mode"] == "manual":
+            runtime = inspect_java(java)
+            if reason := launch_compatibility(runtime):
+                raise ValueError(reason)
+            return runtime.path
+        major = required_java(manifest(Path(binding["root"]),binding["version"]))
+        selected = choose_java(find_runtimes(binding["root"],self.directory/"java",known=[java]),major)
+        if not selected:
+            raise ValueError(f"未找到 Java {major}，可在设置下载")
+        return selected.path
+
+    def _offline(self, _body):
+        binding = self._binding()
+        def start():
+            java = self._java(binding)
+            options = {}
+            if key := binding["skin_account"]:
+                try:
+                    public = self.skin_accounts.public(key)
+                    options = {"skin_service":(ISSUER,skin_metadata()),"authlib_jar":assets()/"authlib-injector.jar"}
+                    # A skin role must never enter the game as an authenticated identity.
+                    # The selected offline UUID still controls the game profile.
+                    event("desktop.skin.selected", profile=public["id"])
+                except (ValueError,OSError):
+                    self._notify("status","LittleSkin 不可用，使用默认皮肤")
+            return launch(binding["root"],binding["version"],java,binding["name"],binding["run"],binding["memory"],
+                          custom_uuid=binding["uuid"],options=binding,**options)
+        self._work(start,lambda process:self._notify("process",process))
+
+    def _room(self, room):
+        for value in self.rooms:
+            if value["id"] == room:
+                return value
+        raise ValueError("请刷新并选择共享房间")
+
+    def _bind(self, body):
+        self._authenticated()
+        with self.lock:
+            self._idle()
+            room = self._room(body["room"])
+            binding = self._binding()
+            validate(describe(binding["root"],binding["version"]),room["environment"],backend="agent")
+            old = self.data.setdefault("room_bindings",{}).get(room["id"],{})
+            world = Path(binding["run"])/"saves"/("Aetherloom-"+room["id"])
+            if old.get("run") == binding["run"] and old.get("world"):
+                world = Path(old["world"])
+            if old.get("uuid") or old.get("save_uuid"):
+                binding["save_uuid"] = old.get("save_uuid") or old["uuid"]
+                binding["name"] = old.get("name",binding["name"])
+            binding["world"] = str(world)
+            self.data["room_bindings"][room["id"]] = binding
+            self.data["selected_room"] = room["id"]
+            self._save()
+
+    def _online(self, body):
+        api = self._authenticated()
+        room = self._room(body.get("room") or self.data.get("selected_room"))
+        bound = self.data.get("room_bindings",{}).get(room["id"])
+        if not bound:
+            raise ValueError("请先绑定房间与本地游戏版本")
+        role = self.data["desktop_roles"].get(self.data["desktop_role"])
+        if not role:
+            raise ValueError("请先选择离线角色")
+        binding = {**bound,"name":role["name"],"uuid":self.data["desktop_role"],
+                   "skin_account":role.get("skin"),"game_account":"","host_presets":self.data.get("host_presets",{}),
+                   "transfer_workers":int(self.data["transfer_workers"]),"restart_from_head":bool(body.get("restart"))}
+        binding.pop("save_uuid",None)
+        if not body.get("inspection"):
+            old_identity = game_uuid(bound["name"],bound.get("save_uuid") or bound.get("uuid")) if bound.get("name") else binding["uuid"]
+            if old_identity != binding["uuid"] and not body.get("identity_confirmed"):
+                raise ValueError("房间记录的旧 UUID 与当前角色不同。请核对角色，或从房间确认身份变更")
+        session_type = OfflineInspection if body.get("inspection") else SharedSession
+        def run():
+            session = session_type(api.url,api.token,self.directory/"cache",room["id"],binding,
+                                   self._notify,bool(body.get("recover")),game_accounts=self.skin_accounts)
+            with self.lock:
+                self.session = session
+            asyncio.run(session.run())
+        self._work(run)
+
+    def _stop(self, _body):
+        if self.session:
+            self.session.stop = True
+
+    def _pick_java(self, _body):
+        files = self._dialog("OPEN",file_types=("Java (*.exe)",))
+        if files:
+            self._settings({"java":files[0],"java_mode":"manual"})
+
+    def _java_download(self, _body):
+        from .java_download import install_runtime
+        binding = self._binding()
+        major = required_java(manifest(Path(binding["root"]),binding["version"]))
+        self._work(lambda:install_runtime(major,self.directory/"java",on_progress=lambda state:self._notify("progress",state)),
+                   lambda _:self._note("Java 下载完成"))
+
+    @staticmethod
+    def _image_data(payload, head=False):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(BytesIO(payload)) as image:
+            if image.width*image.height > 1048576:
+                raise ValueError("图片尺寸超出范围")
+            image = image.convert("RGBA")
+            if head:
+                if image.size not in ((64,64),(64,32)):
+                    raise ValueError("皮肤尺寸无效")
+                face = image.crop((8,8,16,16))
+                face.alpha_composite(image.crop((40,8,48,16)))
+                image = face.resize((48,48),Image.Resampling.NEAREST)
+            else:
+                image.thumbnail((96,96))
+            output = BytesIO()
+            image.save(output,format="PNG")
+            return "data:image/png;base64,"+base64.b64encode(output.getvalue()).decode("ascii")
+
+    def _face(self, body):
+        import base64
+        from urllib.request import build_opener, Request
+        from .game_accounts import NoRedirect, skin_property
+        key = self.data["desktop_roles"].get(body["id"],{}).get("skin")
+        if not key:
+            return
+        if key not in self.faces:
+            profile = self.skin_accounts.public(key)
+            signed = skin_property(profile["id"])
+            if not signed:
+                return
+            texture = json.loads(base64.b64decode(signed.split(".",1)[0]))["textures"]["SKIN"]["url"]
+            uri = urlsplit(texture)
+            domains = skin_metadata()["skinDomains"]
+            if uri.scheme!="https" or uri.netloc!=uri.hostname or not any(
+                uri.hostname.endswith(domain) if domain.startswith(".") else uri.hostname==domain for domain in domains):
+                raise ValueError("LittleSkin 图片地址无效")
+            with build_opener(NoRedirect()).open(Request(texture,headers={"User-Agent":"Aetherloom"}),timeout=8) as source:
+                payload = source.read(1024*1024+1)
+            if len(payload)>1024*1024:
+                raise ValueError("LittleSkin 图片过大")
+            self.faces[key] = self._image_data(payload,head=True)
+        return self.faces[key]
+
+    def _worlds(self, _body):
+        from .worlds import discover
+        worlds = discover(self._binding()["run"])
+        for world in worlds:
+            path = Path(world["path"]) / "icon.png"
+            try:
+                if path.is_file() and not path.is_symlink() and path.stat().st_size <= 1024*1024:
+                    world["icon"] = self._image_data(path.read_bytes())
+            except (OSError,ValueError):
+                pass
+        return worlds
+
+    def _room_admin(self, body):
+        room = self._room(body["room"])
+        api = self._authenticated()
+        base = "/api/rooms/" + room["id"]
+        action = body.get("action")
+        if action == "members":
+            return api(base+"/members")
+        if action == "rename":
+            return api(base,{"name":body["name"]},method="PATCH")
+        if action == "delete":
+            return api(base,method="DELETE")
+        if action == "recoveries":
+            return api(base+"/recoveries")
+        if action == "approve":
+            expected = api(base+"/head")["version"]
+            return api(base+"/recoveries/"+body["candidate"]+"/approve",{"expected_head":expected})
+        raise ValueError("未知房间操作")
+
+    def _world_path(self, body):
+        saves = Path(self._binding()["run"]).resolve()/"saves"
+        world = inside(saves,body["world"])
+        if world.parent != saves or not (world/"level.dat").is_file():
+            raise ValueError("请选择该实例下的有效世界")
+        return world
+
+    def _publish(self, body):
+        api = self._authenticated()
+        binding = self._binding()
+        world = self._world_path(body)
+        name = body["name"].strip()
+        if not name or len(name)>80:
+            raise ValueError("请输入房间名称")
+        def publish():
+            from .worlds import level_info, publication_needs_version_confirmation
+            from .vanilla_control import name_data_identity
+            environment = describe(binding["root"],binding["version"])
+            legacy = publication_needs_version_confirmation(level_info(world/"level.dat"),environment["minecraft"])
+            name_data = name_data_identity(binding,environment["minecraft"])
+            if (legacy or name_data) and not body.get("confirmed"):
+                raise ValueError("请确认存档版本和旧离线身份")
+            java = self._java(binding)
+            room = api("/api/rooms",dict(name=name,environment=encode(environment),world=world.name))["id"]
+            base = "/api/rooms/"+room
+            guard = LeaseGuard(api,room,api(base+"/claim",{}))
+            try:
+                repair(world,java,binding["uuid"],name_data=name_data,publishing=True)
+                CloudWorld(api,self.directory/"cache",workers=binding["transfer_workers"],
+                           on_progress=lambda p:self._notify("progress",p)).upload(room,world,guard.lease,None)
+            except Exception:
+                try:
+                    api(base+"/cancel",guard.lease)
+                except (OSError,ValueError):
+                    pass
+                raise
+            finally:
+                guard.close()
+            return room
+        def done(room):
+            self.data.setdefault("room_bindings",{})[room] = dict(binding,world=str(world))
+            self.data["selected_room"] = room
+            self._save()
+            self._note("共同存档发布成功")
+        self._work(publish,done)
+
+    def _download(self, body):
+        api = self._authenticated()
+        room = self._room(body["room"])
+        binding = self.data.get("room_bindings",{}).get(room["id"])
+        if not binding:
+            raise ValueError("请先绑定共享房间")
+        target = Path(binding["world"])
+        if target.exists():
+            raise ValueError("目标世界已存在。请使用在线启动的存档核验流程")
+        api("/api/rooms/"+room["id"]+"/join",{})
+        self._work(lambda:CloudWorld(api,self.directory/"cache",workers=int(self.data["transfer_workers"]),
+                                    on_progress=lambda p:self._notify("progress",p)).download(room["id"],target),
+                   lambda _:self._note("存档下载完成"))
+
+    def _prune(self, body):
+        from .world_prune import clean_copy
+        world = self._world_path(body)
+        threshold = int(body["threshold"])
+        if threshold < 0:
+            raise ValueError("清理阈值不能为负")
+        self._work(lambda:clean_copy(world,threshold,report_only=not body.get("copy")),
+                   lambda result:self._note(str(result)))
+
+    def _file_dir(self, body):
+        run = Path(self._binding()["run"])
+        category = {"mods":"mods","packs":"resourcepacks","schematics":"schematics"}[body["category"]]
+        return inside(run,category)
+
+    def _files(self, body):
+        directory = self._file_dir(body)
+        if not directory.is_dir():
+            return []
+        from .mods import metadata
+        return [{"name":p.name,"bytes":p.stat().st_size,"disabled":p.name.endswith(".disabled"),
+                 **(metadata(p) if body["category"]=="mods" else {})}
+                for p in sorted(directory.iterdir()) if p.is_file() and not p.is_symlink()
+                and not p.name.endswith(".aetherloom-backup") and not p.name.startswith(".aetherloom-")]
+
+    def _mod_update(self, body):
+        from .mods import latest,download
+        directory = self._file_dir({"category":"mods"})
+        path = inside(directory,body["name"])
+        if path.parent != directory or path.is_symlink() or not path.name.endswith((".jar",".jar.disabled")):
+            raise ValueError("请选择本地模组文件")
+        if body.get("install"):
+            data = self.mod_updates.pop(path,None)
+            if not data:
+                raise ValueError("请重新检查模组更新")
+            self._work(lambda:download(path,data),lambda _:self._note("模组已更新，原文件保留在实例目录"))
+            return {"status":"installing"}
+        instance = self._binding()
+        data = latest(path,describe(instance["root"],instance["version"]))
+        if data["status"]=="update":
+            self.mod_updates[path]=data
+        return {k:data[k] for k in ("status","version") if k in data}
+
+    def _file_action(self, body):
+        import shutil
+        directory = self._file_dir(body)
+        with self.lock:
+            self._idle()
+            directory.mkdir(parents=True,exist_ok=True)
+            if body["mode"] == "open":
+                os.startfile(directory)
+            elif body["mode"] == "add":
+                extension = {"mods":".jar","packs":".zip","schematics":".schem;*.litematic;*.schematic"}[body["category"]]
+                for value in self._dialog("OPEN",allow_multiple=True,file_types=(f"本地文件 (*{extension})",)):
+                    source = Path(value)
+                    with (directory/source.name).open("xb") as output, source.open("rb") as input_file:
+                        shutil.copyfileobj(input_file,output)
+            elif body["mode"] == "toggle" and body["category"] == "mods":
+                path = inside(directory,body["name"])
+                if path.parent != directory or path.is_symlink() or not path.name.endswith((".jar",".jar.disabled")):
+                    raise ValueError("请选择本地模组文件")
+                name = path.name.removesuffix(".disabled") if path.name.endswith(".disabled") else path.name+".disabled"
+                path.rename(path.with_name(name))
+
+    def _export(self, _body):
+        target = self._dialog("SAVE",save_filename="Aetherloom.log")
+        if target:
+            export_log(target[0],self.directory/"logs",self.game_log)
+
+    def _probe(self, _body):
+        from .network_status import probe_nat
+        def probe():
+            self.nat = probe_nat()
+        threading.Thread(target=probe,daemon=True).start()
+
+    def _skin(self, body):
+        key = self.data["desktop_role"]
+        if not key:
+            raise ValueError("请先选择离线角色")
+        if body.get("unlink"):
+            self.data["desktop_roles"][key].pop("skin",None)
+            self._save()
+            return
+        result, roles = self.skin_accounts.login(body["username"],body["password"])
+        if len(roles)>1:
+            selected = next((row for row in roles if row["name"]==body.get("role")),None)
+            if not selected:
+                raise ValueError("请输入 LittleSkin 角色名："+ "、".join(r["name"] for r in roles))
+        else:
+            selected = roles[0]
+        self.data["desktop_roles"][key]["skin"] = self.skin_accounts.add(result,selected)
+        self._save()
+
+
+def main():
+    import sys
+    import webview
+    controller = Desktop()
+    page = Path(__file__).with_name("desktop_ui") / "index.html"
+    webview.settings["ALLOW_FILE_URLS"] = False
+    window = webview.create_window("Aetherloom",str(page),width=1180,height=810,min_size=(800,580))
+    window.expose(controller.snapshot, controller.invoke)
+    controller.window = window
+    def closing():
+        if controller.job:
+            controller._note("请先保存并结束共享任务")
+            return False
+    window.events.closing += closing
+    smoke = "--smoke-test" in sys.argv
+    result = []
+    def start():
+        if not smoke:
+            controller._restore()
+            return
+        try:
+            if not window.events.loaded.wait(15):
+                raise RuntimeError("WebView2 did not load the launcher")
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if window.evaluate_js("document.documentElement.dataset.ready === 'true'"):
+                    result.append(True)
+                    return
+                time.sleep(.1)
+        finally:
+            window.destroy()
+    webview.start(start,gui="edgechromium",private_mode=True)
+    if smoke and not result:
+        raise RuntimeError("WebView2 did not render a launcher snapshot")

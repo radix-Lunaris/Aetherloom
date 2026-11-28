@@ -51,6 +51,7 @@ def block(entry,proof,locations_only=False):
     location=f"""
  location = /{route} {{ return 302 /{route}/; }}
  location = /{route}/api/login {{ limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/login; }}
+ location = /{route}/api/panel/login {{ limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/panel/login; }}
  location ^~ /{route}/ {{ proxy_set_header X-Aetherloom-Entry "{proof}"; proxy_pass http://127.0.0.1:8765/; proxy_read_timeout 120s; }}
 """
     if locations_only:return location
@@ -88,12 +89,33 @@ def render(state):
     return state["base"]+output
 
 
-def apply(state):
+def probe(entry):
+    domain, port = entry["domain"], entry["port"]
+    address = "127.0.0.1" if entry["address"] == "0.0.0.0" else entry["address"]
+    from http.client import HTTPSConnection
+    for _ in range(5):
+        connection = HTTPSConnection(domain, port, timeout=2)
+        connection._create_connection = lambda _target, timeout, *_: socket.create_connection((address, port), timeout)
+        try:
+            connection.request("GET", f"/{entry['path']}/")
+            if connection.getresponse().status == 200:
+                return
+        except OSError:
+            pass
+        finally:
+            connection.close()
+        time.sleep(.25)
+    raise ValueError("新 HTTPS 入口未通过探测")
+
+
+def apply(state, verify=False):
     old=SITE.read_text()
     write(SITE,render(state))
     try:
         for command in (["nginx","-t"],["systemctl","reload","nginx"]):
             subprocess.run(command,check=True,capture_output=True,timeout=10)
+        if verify:
+            probe(state["current"])
     except Exception:
         write(SITE,old)
         subprocess.run(["systemctl","reload","nginx"],capture_output=True,timeout=10)
@@ -103,24 +125,19 @@ def apply(state):
 def handle(state,request):
     op=request["operation"]
     if op=="read":return {k:state[k] for k in ("current","pending","expires") if k in state}
-    if op=="stage":
-        if "pending" in state:raise ValueError("已有待确认入口")
-        candidate=validate_entry(request["settings"])
-        cert=Path("/etc/letsencrypt/live")/candidate["domain"]/"fullchain.pem"
-        subprocess.run(["openssl","verify","-verify_hostname",candidate["domain"],"-untrusted",str(cert.parent/"chain.pem"),str(cert.parent/"cert.pem")],capture_output=True,timeout=5,check=True)
-        next_state=dict(state,pending=candidate,proof=secrets.token_hex(24),expires=time.time()+180)
+    if op != "apply":
+        raise ValueError("无效操作")
+    candidate = validate_entry(request["settings"])
+    cert = Path("/etc/letsencrypt/live") / candidate["domain"] / "cert.pem"
+    subprocess.run(["openssl", "verify", "-verify_hostname", candidate["domain"], "-untrusted",
+                    str(cert.parent/"chain.pem"), str(cert)], capture_output=True, timeout=5, check=True)
+    next_state = {"base": state["base"], "current": candidate}
+    apply(next_state, verify=True)
+    try:
         save(next_state)
-        try:apply(next_state)
-        except Exception:
-            save(state)
-            raise
-    elif op=="confirm":
-        if not state.get("proof") or time.time()>=state["expires"] or not secrets.compare_digest(request.get("proof",""),state["proof"]):
-            raise ValueError("请在新入口登录并确认")
-        next_state={"base":state["base"],"current":state["pending"]}
-        apply(next_state)
-        save(next_state)
-    else:raise ValueError("无效操作")
+    except Exception:
+        apply(state)
+        raise
     state.clear()
     state.update(next_state)
     return {"ok":True}

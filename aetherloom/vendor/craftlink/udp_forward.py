@@ -42,9 +42,16 @@ class Peer:
         frame = b"\x01" + struct.pack("!I", flow) + payload
         now = time.monotonic()
         if self.carrier and self.direct_seen and now - self.direct_seen < 4 and self.send_direct(frame):
+            self.traffic('direct', len(payload), 0)
             return
         if self.mode != "stun" and self.relay and self.relay_seen and now - self.relay_seen < 7:
             self.relay.sendto(RELAY + self.relay_key + frame)
+            self.traffic('relay', len(payload), 0)
+
+    def traffic(self, path, up, down):
+        account = getattr(self.owner.core, 'traffic', None)
+        if account:
+            account(path, up, down)
 
     def send_direct(self, frame):
         carrier = self.carrier
@@ -76,7 +83,7 @@ class Peer:
         elif frame[0] == 2 and self.challenge and frame[1:] == self.challenge:
             self.direct_seen = time.monotonic()
         elif frame[0] == 1:
-            self.deliver(frame)
+            self.deliver(frame, 'direct')
 
     def receive_relay(self, packet, _addr):
         if packet[:20] != RELAY + self.relay_key:
@@ -87,13 +94,14 @@ class Peer:
         elif len(frame) == 17 and frame[0] == 2:
             self.relay.sendto(RELAY + self.relay_key + frame)
         elif self.mode != "stun":
-            self.deliver(frame)
+            self.deliver(frame, 'relay')
 
-    def deliver(self, frame):
+    def deliver(self, frame, path):
         if len(frame) < 5 or frame[0] != 1:
             return
         flow = struct.unpack_from("!I", frame, 1)[0]
         payload = frame[5:]
+        self.traffic(path, 0, len(payload))
         if not self.owner.is_host:
             slot = self.owner.clients_by_id.get(flow)
             if slot:

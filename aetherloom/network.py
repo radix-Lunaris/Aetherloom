@@ -88,6 +88,7 @@ class Network:
         self.peers={};self.peer_sockets={};self.groups=set();self.stopped=threading.Event()
         self.manager=AutoManager(candidate=lambda peer:self.peers.get(peer),on_status=on_status,config=Config(memory_limit=64*1024*1024))
         self.bytes_up=self.bytes_down=0
+        self.path_bytes = {'relay': [0, 0], 'direct': [0, 0]}
         self.manager.on_traffic=self.traffic
         self.metrics_started=False
         self.tasks=set();self.server=None
@@ -98,7 +99,11 @@ class Network:
         self.log=lambda text:self.on_status(dict(channel="network",stage=text))
 
     def traffic(self,path,up,down):
-        self.bytes_up+=up;self.bytes_down+=down
+        counters = self.path_bytes[path]
+        counters[0] += up
+        counters[1] += down
+        self.bytes_up += up
+        self.bytes_down += down
 
     async def metrics(self):
         import time
@@ -107,6 +112,7 @@ class Network:
             now=time.monotonic();elapsed=max(.001,now-last)
             self.on_status(dict(session_id='metrics',channel='metrics',bytes_up=self.bytes_up,bytes_down=self.bytes_down,
                 speed_up=(self.bytes_up-up)/elapsed,speed_down=(self.bytes_down-down)/elapsed,
+                path_bytes={path: dict(up=counts[0],down=counts[1]) for path,counts in self.path_bytes.items()},
                 local_links=sum(not s.network_only for s in self.manager.streams.values())))
             last=now;up=self.bytes_up;down=self.bytes_down
             await asyncio.sleep(1)

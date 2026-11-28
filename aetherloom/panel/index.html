@@ -29,7 +29,7 @@
       </form>
     </div>
   </section>
-  <footer class="login-footer">Aetherloom <span>v0.4.0a21</span></footer>
+  <footer class="login-footer">Aetherloom <span data-icp></span><span>v1.0.0</span></footer>
 </div>
 
 <div id="workspace" class="app-shell" hidden>
@@ -43,11 +43,12 @@
       <button type="button" class="nav-item" data-view="settings" hidden>面板设置</button>
       <button type="button" class="nav-item" data-view="accounts">账号管理</button>
     </nav>
-    <div class="sidebar-bottom"><div class="profile"><div class="avatar" id="actor-initial" aria-hidden="true">A</div><div><strong id="actor">管理员</strong><span id="actor-role">服务器账号</span></div></div><button type="button" id="logout" class="logout">退出登录 <span>↗</span></button></div>
   </aside>
 
   <main class="main-area">
-    <header class="topbar"><div class="breadcrumb">控制中心 <span>/</span> <strong id="breadcrumb">服务器概况</strong></div><span class="connection"><span class="dot"></span> 已连接</span></header>
+    <header class="topbar"><div class="breadcrumb">控制中心 <span>/</span> <strong id="breadcrumb">服务器概况</strong></div><span class="connection"><span class="dot"></span> 已连接</span><div class="account-menu">
+    <button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button>
+    <div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></header>
     <section id="view-overview" class="view">
       <div class="page-heading overview-heading">
         <div><h1>服务器概况</h1><p class="muted">资源用量、共享世界与账号</p></div>
@@ -75,10 +76,13 @@
       <label for="panel-port">监听端口</label><input type="number" min="1024" max="65535" id="panel-port" required>
       <label for="panel-path">安全路径</label><input id="panel-path" pattern="[a-zA-Z0-9]{16}" maxlength="16" required>
       <label for="panel-icp">ICP备案号</label><input id="panel-icp" maxlength="80">
-      <button class="primary" type="submit">试用新设置</button>
-    <p id="panel-pending"></p><button type="button" class="secondary" id="confirm-entry" hidden>从当前入口确认</button></form>
-    <form id="panel-grants" class="surface create-card" hidden><h2>页面授权</h2><label for="grant-account">软件账号</label><select id="grant-account"></select>
-    <label for="grant-level">权限</label><select id="grant-level"><option value="none">不可见</option><option value="view">仅查看</option><option value="edit">可修改</option></select><button class="primary">保存授权</button></form></div></section>
+      <label for="panel-session_seconds">网页登录有效时长（秒）</label><input type="number" id="panel-session_seconds" min="1" max="2592000" required>
+      <button class="primary" type="submit">保存并重启面板</button></form>
+      <section id="panel-grants" class="surface create-card" hidden><h2>页面授权</h2><div id="grant-rows"></div></section></div></section>
+    <section id="view-profile" class="view" hidden><div class="page-heading"><h1>用户中心</h1></div><div class="settings-grid">
+      <form id="personal-form" class="surface create-card"><h2>个人资料</h2><label>昵称<input id="profile-name" maxlength="32"></label><label>邮箱<input type="email" id="profile-email" maxlength="254"></label>
+      <fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form>
+      <form id="password-form" class="surface create-card"><h2>更改密码</h2><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label><button class="primary">更改密码</button></form></div></section>
     <section id="view-accounts" class="view" hidden>
       <div class="page-heading"><div><h1>账号管理</h1><p class="muted">创建账号、分配角色或停用访问。</p></div><span class="count-badge" id="account-count">0 个账号</span></div>
       <div class="accounts-grid">
@@ -86,7 +90,7 @@
         <section class="surface create-card"><h2>创建账号</h2><p class="muted">密码通过安全渠道交给使用者。</p><form id="create-user"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"><label for="new-role">服务器角色</label><select id="new-role"><option value="player">Player · 普通账号</option><option id="admin-option" value="admin">Admin · 服务器管理员</option></select><button class="primary" type="submit">创建账号 <span>+</span></button></form><p class="permission-note">实例所有者、实例管理员和 Host 为独立身份，不由服务器角色直接替代。</p></section>
       </div>
     </section>
-    <footer class="workspace-footer">Aetherloom <span><a id="icp-footer" href="https://beian.miit.gov.cn/" rel="noopener"></a></span></footer>
+    <footer class="workspace-footer">Aetherloom <span><span id="icp-footer" data-icp></span></span></footer>
   </main>
 </div>
 <div id="message" class="toast" role="status" aria-live="polite" hidden></div>

@@ -62,7 +62,7 @@ class SharedSession:
         self.room,self.binding,self.notify=room,binding,notify
         self.backend=None;self.name_data=None
         self.game_accounts=game_accounts;self.game_auth=None
-        self.skin_service=None;self.local_skin=None;self.peer_skins={}
+        self.skin_service=None;self.local_skin=None;self.peer_skins={};self.skin_role_uuid=None
         self.confirm_recovery=confirm_recovery;self.process=None;self.stop=False
         self.path_states={};self.data_states={}
         self.session_info={'room':room,'role':'待确认','phase':'created','mode':'AUTO','host':None,'epoch':None,'lan_port':None,'players':0,'message':'尚未开始连接'}
@@ -175,6 +175,11 @@ class SharedSession:
         from .game_accounts import ISSUER, skin_metadata
         if self.backend != 'agent' or self.name_data or (host and self.binding.get('host_presets',{}).get('official_auth')):
             return
+        if key := self.binding.get("skin_account"):
+            try:
+                self.skin_role_uuid = self.game_accounts.public(key)["id"]
+            except (ValueError, KeyError, AttributeError):
+                self.notify("status", "LittleSkin 绑定不可用，继续使用离线角色")
         if self.game_auth:
             self.skin_service = (self.game_auth.issuer, self.game_auth.metadata)
             if host:
@@ -182,6 +187,8 @@ class SharedSession:
         else:
             try:
                 self.skin_service = (ISSUER, await asyncio.to_thread(skin_metadata))
+                if host and self.skin_role_uuid:
+                    self.local_skin = await asyncio.to_thread(self.load_skin,self.skin_role_uuid)
             except (OSError,ValueError,TypeError):
                 self.notify('status', 'LittleSkin 皮肤服务不可用，本次联机继续使用默认皮肤')
 
@@ -251,7 +258,9 @@ class SharedSession:
                 await self.prepare_skins()
                 identity=self.save_uuid()
                 peer={'name':self.binding['name'],'uuid':identity}
-                if self.game_auth and self.skin_service:peer['skin_uuid']=self.game_auth.uuid
+                skin_uuid = self.game_auth.uuid if self.game_auth else self.skin_role_uuid
+                if skin_uuid and self.skin_service:
+                    peer['skin_uuid'] = skin_uuid
                 port=await self.network.listen(self.room,peer)
                 self.notify('status','已建立本地联机代理，正在启动加入游戏')
                 b=self.binding

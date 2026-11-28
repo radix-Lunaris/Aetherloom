@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, salt TEXT, digest TEX
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires REAL);
 """)
     install(store)
+    from . import personal
+    personal.install_tables(store)
     @asynccontextmanager
     async def lifespan(app):
         bind=os.environ.get('AETHERLOOM_P2P_BIND')
@@ -104,6 +106,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         @app.get('/mark.png')
         def panel_mark():
             return FileResponse(static/'mark.png',media_type='image/png')
+        @app.get('/avatar-{name}.png')
+        def panel_avatar(name: str):
+            if name == "initial" or name not in personal.AVATARS:
+                raise HTTPException(404, "资源不存在")
+            return FileResponse(static / f"avatar-{name}.png", media_type="image/png")
+
         @app.get('/panel.css')
         def panel_css():
             return FileResponse(static/'panel.css', media_type='text/css')
@@ -121,6 +129,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     if os.environ.get("AETHERLOOM_PANEL")=="1":
         from . import panel_settings
         panel_settings.install(app,store,authenticate,audit)
+
+    personal.install(app, store, authenticate, os.environ.get('AETHERLOOM_PANEL') == '1')
 
     def manager(room, user):
         with store.connect() as c:
@@ -198,6 +208,14 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.post("/api/login")
     def login(body:SessionLogin, request:Request):
+        return create_session(body,request)
+
+    if os.environ.get('AETHERLOOM_PANEL') == '1':
+        @app.post('/api/panel/login')
+        def panel_login(body:SessionLogin, request:Request):
+            return create_session(body, request, panel=True)
+
+    def create_session(body, request, panel=False):
         key=(request.client.host if request.client else 'unknown',body.username)
         now=time.monotonic()
         with attempts_lock:
@@ -219,11 +237,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         if not row or (settings and settings['disabled']) or not hmac.compare_digest(digest,row["digest"]):
             raise HTTPException(401,"账号或密码错误")
         with attempts_lock:attempts.pop(key,None)
+        ttl = (panel_settings.agent("read")["current"].get("session_seconds",300) if panel else 30*86400 if body.remember else 43200)
         token=secrets.token_urlsafe(32)
         with store.connect() as c:
             c.execute("INSERT INTO sessions VALUES (?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(),row["name"],time.time()+(30*86400 if body.remember else 43200)))
-        return {"token":token,"username":row["name"],"role":row["role"]}
+                (hashlib.sha256(token.encode()).hexdigest(),row["name"],time.time()+ttl))
+        return {"token":token,"username":row["name"],"role":row["role"],"expires_in":ttl}
 
     @app.post("/api/logout")
     def logout(authorization: str=Header(default=""),user=Depends(authenticate)):
@@ -234,8 +253,6 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get("/api/status")
     def status(user=Depends(authenticate)):
-        if user["role"] not in ("root","admin"):
-            raise HTTPException(403,"需要服务器管理权限")
         disk=shutil.disk_usage(store.root)
         with store.connect() as c:
             rooms=c.execute("SELECT COUNT(*) FROM rooms").fetchone()[0]
@@ -250,21 +267,26 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             result['memory_available']=memory.get('MemAvailable')
         return result
 
+    def account_manager(user=Depends(authenticate)):
+        if user['role'] not in ('admin','root'):
+            raise HTTPException(404, '资源不存在')
+        return user
+
     @app.get('/api/users')
-    def list_users(user=Depends(authenticate)):
+    def list_users(user=Depends(account_manager)):
         if user['role'] not in ('root','admin'):
             raise HTTPException(403,'需要服务器管理权限')
         with store.connect() as c:
             return [dict(r) for r in c.execute('SELECT a.name,a.role,COALESCE(s.disabled,0) AS disabled FROM accounts a LEFT JOIN account_settings s ON s.name=a.name ORDER BY a.name').fetchall()]
 
     @app.patch('/api/users/{name}')
-    def edit_user(name:str,body:dict,user=Depends(authenticate)):
+    def edit_user(name:str,body:dict,user=Depends(account_manager)):
         result=edit_account(store,user,name,body)
         if result.get('username')!=name:relay.rename(name,result['username'])
         return result
 
     @app.delete('/api/users/{name}')
-    def delete_user(name:str,user=Depends(authenticate)):
+    def delete_user(name:str,user=Depends(account_manager)):
         return edit_account(store,user,name,{},delete=True)
 
     @app.patch('/api/me')
@@ -275,7 +297,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/me')
     def get_self(user=Depends(authenticate)):
-        return user
+        return personal.personal(store,user)
 
     @app.get('/api/audit')
     def get_audit(user=Depends(authenticate)):
@@ -284,7 +306,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             return [dict(r) for r in c.execute('SELECT * FROM audit ORDER BY created DESC LIMIT 200').fetchall()]
 
     @app.post("/api/users")
-    def users(body:UserInput,user=Depends(authenticate)):
+    def users(body:UserInput,user=Depends(account_manager)):
         if user["role"] not in ("root","admin") or body.role not in ("admin","player") or (body.role=="admin" and user["role"]!="root"):
             raise HTTPException(403,"无权创建该角色")
         add_user(store,body.username,body.password,body.role)
@@ -362,15 +384,18 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/rooms/{room}/diagnostics')
     async def connection_diagnostics(room:str,user=Depends(authenticate)):
-        manager(room,user)
+        participant(room,user)
         with store.connect() as c:
-            r=c.execute('SELECT epoch,host,expires,state FROM rooms WHERE id=?',(room,)).fetchone()
+            r=c.execute('SELECT owner,epoch,host,expires,state FROM rooms WHERE id=?',(room,)).fetchone()
+            delegated=c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,user['name'])).fetchone()
+        can_manage=user['role']=='root' or r['owner']==user['name'] or bool(delegated)
         # Server can observe relay attachments, not whether clients use P2P.
-        return {'room':room,'host':r['host'],'epoch':r['epoch'],'state':r['state'],
+        return {'room':room,'host':r['host'],'epoch':r['epoch'],'state':r['state'],'can_manage':can_manage,
                 'streams':[{'id':p.sid,'player':p.player,'channel':p.channel,'mode':p.mode,
                             'reports':{actor:state for actor,state in p.reports.items() if time.time()-state['time']<15},'closed':p.revoked,'host_attached':'host' in p.ends,'player_attached':'player' in p.ends,
                             'path':'服务器仅观测中继承载；P2P 状态见客户端'}
-                           for p in relay.pairs.values() if p.room==room and p.epoch==r['epoch']]}
+                           for p in relay.pairs.values() if p.room==room and p.epoch==r['epoch']
+                           and (can_manage or user['name'] in (p.host,p.player))]}
 
     @app.post("/api/rooms")
     def create(body:RoomInput=RoomInput(),user=Depends(authenticate)):

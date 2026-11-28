@@ -35,9 +35,14 @@ jobs:
       - run: pip install -r server/requirements.txt httpx
       - run: python -m unittest discover -s tests -v
       - if: runner.os == 'Windows'
-        run: pip install customtkinter==5.2.2 pillow==13.0.0
+        run: pip install -r requirements-desktop.txt
       - if: runner.os == 'Windows'
         run: python scripts/smoke_desktop.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:AETHERLOOM_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'aetherloom-webview-smoke'
+          python desktop.py --smoke-test
   docker:
     runs-on: ubuntu-latest
     env:

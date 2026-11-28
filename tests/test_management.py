@@ -18,7 +18,7 @@ class ManagementTests(unittest.TestCase):
                 root,admin,friend,other=[login(n) for n in ('root','admin','friend','other')]
                 self.assertEqual(c.patch('/api/users/root',headers=root,json={'password':'abcdef'}).status_code,403)
                 self.assertEqual(c.patch('/api/users/friend',headers=admin,json={'role':'admin'}).status_code,403)
-                self.assertEqual(c.patch('/api/users/other',headers=friend,json={'username':'stolen'}).status_code,403)
+                self.assertEqual(c.patch('/api/users/other',headers=friend,json={'username':'stolen'}).status_code,404)
                 self.assertEqual(c.post('/api/users',headers=root,json=dict(username='short',password='12345')).status_code,400)
                 room=c.post('/api/rooms',headers=friend,json=dict(name='共同存档',environment='1.20.1 Forge',world='我们的世界')).json()['id']
                 self.assertEqual(c.patch('/api/users/friend',headers=admin,json={'username':'renamed'}).status_code,200)

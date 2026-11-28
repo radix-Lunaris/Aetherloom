@@ -80,7 +80,7 @@ class ServerTests(unittest.TestCase):
                 headers={"Authorization":"Bearer "+token}
                 self.assertEqual(c.post("/api/users",headers=headers,json={"username":"friend","password":"another-long-password","role":"player"}).status_code,200)
                 f=c.post("/api/login",json={"username":"friend","password":"another-long-password"}).json()["token"]
-                self.assertEqual(c.get("/api/status",headers={"Authorization":"Bearer "+f}).status_code,403)
+                self.assertEqual(c.get("/api/status",headers={"Authorization":"Bearer "+f}).status_code,200)
                 room=c.post("/api/rooms",headers=headers).json()["id"]
                 lease=c.post(f"/api/rooms/{room}/claim",headers=headers,json={}).json()
                 data=b"saved world";h=hashlib.sha256(data).hexdigest()

@@ -1,0 +1,112 @@
+"""Personal profiles and one-time desktop-to-panel handoff."""
+import hashlib
+import hmac
+import re
+import secrets
+import time
+
+from fastapi import Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from .management import audit, password_hash
+
+AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
+
+
+class Profile(BaseModel):
+    nickname: str = Field(max_length=32)
+    email: str = Field(max_length=254)
+    avatar: str
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    password: str
+
+
+class Exchange(BaseModel):
+    ticket: str = Field(min_length=32, max_length=128)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def install_tables(store):
+    with store.connect() as c:
+        c.executescript("""
+CREATE TABLE IF NOT EXISTS personal_profiles(actor TEXT PRIMARY KEY, nickname TEXT, email TEXT, avatar TEXT);
+CREATE TABLE IF NOT EXISTS panel_handoffs(ticket TEXT PRIMARY KEY, source TEXT, expires REAL);
+""")
+
+
+def personal(store, user):
+    with store.connect() as c:
+        row = c.execute("SELECT nickname,email,avatar FROM personal_profiles WHERE actor=?", (user["name"],)).fetchone()
+    return {**user, **(dict(row) if row else dict(nickname="", email="", avatar="initial"))}
+
+
+def install(app, store, authenticated, panel):
+    from .panel_settings import agent
+
+    def duration():
+        return agent("read")["current"].get("session_seconds", 300)
+
+    @app.put("/api/me/profile")
+    def profile(body: Profile, user=Depends(authenticated)):
+        name, email = body.nickname.strip(), body.email.strip()
+        if any(ord(char) < 32 for char in name) or body.avatar not in AVATARS:
+            raise ValueError("昵称或头像无效")
+        if email and (not re.fullmatch(r"[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+", email) or ".." in email):
+            raise ValueError("请输入有效的邮箱地址")
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("DELETE FROM personal_profiles WHERE actor=?", (user["name"],))
+            c.execute("INSERT INTO personal_profiles VALUES (?,?,?,?)", (user["name"], name, email, body.avatar))
+            audit(c, user["name"], "profile_updated", user["name"])
+        return personal(store, user)
+
+    @app.post("/api/me/password")
+    def change_password(body: PasswordChange, user=Depends(authenticated)):
+        salt, hashed = password_hash(body.password)
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT salt,digest FROM accounts WHERE name=?", (user["name"],)).fetchone()
+            check = hashlib.pbkdf2_hmac("sha256", body.current_password.encode(), bytes.fromhex(row["salt"]), 200000).hex()
+            if not hmac.compare_digest(check, row["digest"]):
+                raise HTTPException(403, "当前密码不正确")
+            c.execute("UPDATE accounts SET salt=?,digest=? WHERE name=?", (salt, hashed, user["name"]))
+            c.execute("DELETE FROM sessions WHERE actor=?", (user["name"],))
+            audit(c, user["name"], "change_password", user["name"])
+        return {"ok": True}
+
+    if not panel:
+        return
+
+    @app.get("/api/panel/branding")
+    def branding():
+        return {"icp": agent("read")["current"]["icp"]}
+
+    @app.post("/api/account-center")
+    def handoff(authorization: str = Header(default=""), user=Depends(authenticated)):
+        entry = agent("read")["current"]
+        token = secrets.token_urlsafe(32)
+        with store.connect() as c:
+            c.execute("DELETE FROM panel_handoffs WHERE expires<=?", (time.time(),))
+            c.execute("INSERT INTO panel_handoffs VALUES (?,?,?)", (digest(token), digest(authorization.removeprefix("Bearer ")), time.time()+30))
+        return {"url": f"https://{entry['domain']}:{entry['port']}/{entry['path']}/#handoff={token}"}
+
+    @app.post("/api/panel/exchange")
+    def exchange(body: Exchange):
+        ttl = duration()
+        with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("""SELECT a.name,a.role FROM panel_handoffs h JOIN sessions s ON h.source=s.token
+                JOIN accounts a ON a.name=s.actor LEFT JOIN account_settings p ON p.name=a.name
+                WHERE h.ticket=? AND h.expires>? AND s.expires>? AND COALESCE(p.disabled,0)=0""",
+                            (digest(body.ticket), time.time(), time.time())).fetchone()
+            if not row:
+                raise HTTPException(401, "免密入口已过期，请从客户端重新打开")
+            c.execute("DELETE FROM panel_handoffs WHERE ticket=?", (digest(body.ticket),))
+            token = secrets.token_urlsafe(32)
+            c.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token), row["name"], time.time()+ttl))
+        return {"token": token, "username": row["name"], "role": row["role"], "expires_in": ttl}
