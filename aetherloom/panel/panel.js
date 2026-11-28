@@ -281,7 +281,7 @@ document.addEventListener("focusin",event=>{
  select.before(filter);
 });
 
-// Each textured square is a face of the same cube in model space.
+// Each face carries a sparse cloud of illuminated points in model space.
 (() => {
   const surfaces = Array.from(document.querySelectorAll(".point-field"), canvas => ({
     canvas, context: canvas.getContext("2d"), visible: false,
@@ -296,30 +296,38 @@ document.addEventListener("focusin",event=>{
     {origin:[1,1,1],   u:[0,0,-2], v:[0,-2,0], normal:[1,0,0], material:"side"},
     {origin:[-1,1,-1], u:[0,0,2],  v:[0,-2,0], normal:[-1,0,0],material:"side"},
   ];
-  const grass = ["#6cae43","#83bd50","#60973b","#77ab44","#93c65d","#588e35"];
-  const soil = ["#92633f","#a7744b","#825539","#a47049","#74513a","#b37d50"];
-  function pixel(x,y,seed){
+  const resolution=96;
+  const daylight={
+    grass:["#477c27","#578431","#6e993e","#80a34c","#4d7129"],
+    soil:["#85502f","#905c3b","#a06b46","#b67d52","#684a36"],
+  };
+  const dusk={
+    grass:["#83bd50","#a9d66a","#b5e47d","#d9f4ac","#6fa65a"],
+    soil:["#b9875b","#cb9c72","#d0ab85","#e5c49e","#aa8068"],
+  };
+  function noise(x,y,seed){
     let hash=Math.imul(x+19+seed,73856093)^Math.imul(y+37,19349663);
     hash=Math.imul(hash^(hash>>>16),0x45d9f3b);
     return (hash^(hash>>>16))>>>0;
   }
-  function texture(material,seed) {
-    const canvas=document.createElement("canvas");
-    const resolution=96;
-    canvas.width=canvas.height=resolution;
-    const brush=canvas.getContext("2d");
+  const faces=definitions.map((face,index)=>{
+    const seed=index*997;
+    const bins=Array.from({length:10},()=>[]);
     for(let y=0;y<resolution;y++)for(let x=0;x<resolution;x++){
-      const turf=material==="grass"||material==="side"&&y<19+pixel(Math.floor(x/4),0,seed)%9;
-      const palette=turf?grass:soil;
-      brush.fillStyle=palette[pixel(x,y,seed)%palette.length];
-      brush.fillRect(x,y,1,1);
+      const value=noise(x,y,seed);
+      if(value%12<4)continue;
+      const turf=face.material==="grass"||face.material==="side"&&y<18+noise(Math.floor(x/4),0,seed)%9;
+      const jitterX=.18+((value>>>9)&31)/50;
+      const jitterY=.18+((value>>>15)&31)/50;
+      const group=(turf?0:5)+(value>>>22)%5;
+      bins[group].push([(x+jitterX)/resolution,(y+jitterY)/resolution,((value>>>4)&7)/7]);
     }
-    return canvas;
-  }
-  const faces=definitions.map((face,index)=>({...face,texture:texture(face.material,index*11)}));
+    return {...face,bins};
+  });
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const elevation=.77, vertical=Math.sin(elevation), horizontal=Math.cos(elevation);
   let frame=0;
+  let lastDraw=-Infinity;
 
   function paint({canvas,context},angle){
     const {width,height}=canvas;
@@ -330,24 +338,43 @@ document.addEventListener("focusin",event=>{
     const depth=([x,y,z])=>(x*s+z*c)*horizontal+y*vertical;
     const light=([x,y,z])=>Math.max(0,-.34*(x*c-z*s)+.76*y+.48*(x*s+z*c));
     context.clearRect(0,0,width,height);
+    const lightMode=document.documentElement.dataset.theme==="light";
+    const palette=lightMode?daylight:dusk;
+    const colors=[...palette.grass,...palette.soil];
+    const small=scale<65;
+    const radius=Math.min(1.65,Math.max(.38,scale/resolution*(small?.88:.56)));
     for(const face of faces){
-      if(depth(face.normal)<=0)continue;
+      const facing=depth(face.normal);
+      if(facing<=.035)continue;
       const [x,y]=project(face.origin), [ux,uy]=project(face.u), [vx,vy]=project(face.v);
-      context.save();
-      context.setTransform(ux,uy,vx,vy,width/2+x,height/2+y);
-      context.imageSmoothingEnabled=false;
-      context.drawImage(face.texture,0,0,1,1);
-      context.fillStyle="rgba(18,22,25,"+(.32-light(face.normal)*.28)+")";
-      context.fillRect(0,0,1,1);
-      context.restore();
+      const centerX=width/2+x,centerY=height/2+y;
+      const lightness=light(face.normal);
+      const alpha=(.48+lightness*.43)*Math.min(1,facing*3.4);
+      for(let i=0;i<face.bins.length;i++){
+        context.fillStyle=colors[i];
+        context.globalAlpha=alpha;
+        context.beginPath();
+        const dots=face.bins[i];
+        for(let j=0;j<dots.length;j+=small?3:1){
+          const [u,v,variation]=dots[j], rx=centerX+u*ux+v*vx, ry=centerY+u*uy+v*vy;
+          const r=radius*(.53+variation*.52);
+          context.moveTo(rx+r,ry);
+          context.arc(rx,ry,r,0,2*Math.PI);
+        }
+        context.fill();
+      }
     }
+    context.globalAlpha=1;
   }
 
   function schedule(){
     if(!frame&&!document.hidden&&surfaces.some(surface=>surface.visible)){
       frame=requestAnimationFrame(now=>{
         frame=0;
-        for(const surface of surfaces)if(surface.visible)paint(surface,reduced.matches?.66:.66+now*.00042);
+        if(reduced.matches||now-lastDraw>=30){
+          lastDraw=now;
+          for(const surface of surfaces)if(surface.visible)paint(surface,reduced.matches?.66:.66+now*.00042);
+        }
         if(!reduced.matches)schedule();
       });
     }
