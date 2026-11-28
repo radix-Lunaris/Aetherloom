@@ -395,6 +395,7 @@ document.addEventListener("focusin",event=>{
     resize.observe(canvas);
     visibility.observe(canvas);
   }
+  new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
   document.addEventListener("visibilitychange",schedule);
   reduced.addEventListener("change",schedule);
 })();
