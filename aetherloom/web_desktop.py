@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 import webbrowser
 
 from .cloud import API, CloudWorld, LeaseGuard
-from .diagnostics import configure, event, export_log, safe, setup
+from .diagnostics import close, configure, event, export_log, safe, setup
 from .environment import describe, encode, validate
-from .game_accounts import GameAccounts, dpapi, skin_metadata, ISSUER
+from .game_accounts import GameAccounts, OfflineSkinProfile, dpapi, skin_metadata, skin_property
 from .gui import Settings, physical_memory_mib
 from .launcher import game_uuid, inside, launch, manifest
 from .runtime import choose_java, find_runtimes, inspect_java, launch_compatibility, required_java
@@ -105,7 +105,10 @@ class Desktop:
     def _network(self):
         from .network_status import human_bytes
         peers = {}
+        data_peers = {state["peer"] for state in self.streams.values() if state.get("channel") == "data"}
         for state in self.streams.values():
+            if state["peer"] not in data_peers:
+                continue
             peer = peers.setdefault(state["peer"], {"name": state["peer"], "paths": [], "target": False, "direct": False})
             peer["target"] |= state.get("mode", "AUTO") != "RELAY"
             peer["direct"] |= bool(state.get("direct_ready"))
@@ -127,6 +130,8 @@ class Desktop:
                 self.process = None
             return dict(versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
                         version=self.data.get("version",""), roles=self.data["desktop_roles"], faces=self.faces,
+                        instance_icons={v["id"]:self.data.get("local_profiles",{}).get(self.data.get("root","")+"|"+v["id"],{}).get("icon")
+                                        for v in self.versions},
                         role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
@@ -277,6 +282,9 @@ class Desktop:
                 from .game_control import validate_host_settings
                 validate_host_settings(body["host_presets"])
             self.data.update(body)
+            if "icon" in body and self.data.get("version"):
+                profile = self.data.setdefault("local_profiles",{}).setdefault(self._profile_key(),{})
+                profile["icon"] = body["icon"]
             if "log_level" in body:
                 configure(body["log_level"])
             self._save()
@@ -385,17 +393,32 @@ class Desktop:
         def start():
             java = self._java(binding)
             options = {}
+            source = None
             if key := binding["skin_account"]:
                 try:
                     public = self.skin_accounts.public(key)
-                    options = {"skin_service":(ISSUER,skin_metadata()),"authlib_jar":assets()/"authlib-injector.jar"}
-                    # A skin role must never enter the game as an authenticated identity.
-                    # The selected offline UUID still controls the game profile.
-                    event("desktop.skin.selected", profile=public["id"])
-                except (ValueError,OSError):
+                    signed = skin_property(public["id"])
+                    if not signed:
+                        raise ValueError("LittleSkin 没有可用的签名材质")
+                    source = OfflineSkinProfile(binding["name"],binding["uuid"],signed,skin_metadata())
+                    options = {"skin_service":(source.issuer,source.metadata),"authlib_jar":assets()/"authlib-injector.jar"}
+                except (ValueError,OSError,KeyError,TypeError):
                     self._notify("status","LittleSkin 不可用，使用默认皮肤")
-            return launch(binding["root"],binding["version"],java,binding["name"],binding["run"],binding["memory"],
-                          custom_uuid=binding["uuid"],options=binding,**options)
+            try:
+                game = launch(binding["root"],binding["version"],java,binding["name"],binding["run"],binding["memory"],
+                              custom_uuid=binding["uuid"],options=binding,**options)
+            except BaseException:
+                if source:
+                    source.close()
+                raise
+            if source:
+                def keep_profile():
+                    try:
+                        game.wait()
+                    finally:
+                        source.close()
+                threading.Thread(target=keep_profile,daemon=True).start()
+            return game
         self._work(start,lambda process:self._notify("process",process))
 
     def _room(self, room):
@@ -432,11 +455,17 @@ class Desktop:
         role = self.data["desktop_roles"].get(self.data["desktop_role"])
         if not role:
             raise ValueError("请先选择离线角色")
-        binding = {**bound,"name":role["name"],"uuid":self.data["desktop_role"],
+        active = self._binding() if (bound.get("root"),bound.get("version")) == (self.data.get("root"),self.data.get("version")) else {}
+        if active and Path(active["run"]).resolve() != Path(bound["run"]).resolve():
+            raise ValueError("房间运行目录已变更，请重新绑定")
+        binding = {**bound,**active,"name":role["name"],"uuid":self.data["desktop_role"],
                    "skin_account":role.get("skin"),"game_account":"","host_presets":self.data.get("host_presets",{}),
                    "transfer_workers":int(self.data["transfer_workers"]),"restart_from_head":bool(body.get("restart"))}
         binding.pop("save_uuid",None)
-        if not body.get("inspection"):
+        if body.get("inspection"):
+            binding.update(name=bound["name"],uuid=game_uuid(bound["name"],bound.get("save_uuid") or bound.get("uuid")),
+                           skin_account=None)
+        else:
             old_identity = game_uuid(bound["name"],bound.get("save_uuid") or bound.get("uuid")) if bound.get("name") else binding["uuid"]
             if old_identity != binding["uuid"] and not body.get("identity_confirmed"):
                 raise ValueError("房间记录的旧 UUID 与当前角色不同。请核对角色，或从房间确认身份变更")
@@ -725,6 +754,9 @@ def main():
                 time.sleep(.1)
         finally:
             window.destroy()
-    webview.start(start,gui="edgechromium",private_mode=True)
+    try:
+        webview.start(start,gui="edgechromium",private_mode=True)
+    finally:
+        close()
     if smoke and not result:
         raise RuntimeError("WebView2 did not render a launcher snapshot")

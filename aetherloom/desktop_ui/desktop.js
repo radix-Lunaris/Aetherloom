@@ -117,10 +117,10 @@ function draw(){
   el("account-actions").replaceChildren(...(user?[button("用户中心 ↗",()=>call("center")),button("退出登录",()=>call("logout")),button("切换账号",async()=>{await call("logout");const next=await window.pywebview.api.snapshot();if(!next.user)openLogin();})]:[button("登录",openLogin)]));
  });
  patch("roles",[state.roles,state.role,state.faces],drawRoles);
- patch("versions",[state.versions,state.version,state.root,state.roots],()=>{
+ patch("versions",[state.versions,state.version,state.root,state.roots,state.instance_icons],()=>{
   options(el("quick-version"),state.versions.map(v=>[v.id,v.id]),state.version,"选择游戏实例");
   options(el("game-root"),state.roots.map(v=>[v,v]),state.root,"选择根目录");
-  el("version-list").replaceChildren(...state.versions.map(v=>{const row=node("div",null,"row");row.append(node("strong",v.id),node("span",[v.minecraft,v.loader,v.loader_version].filter(Boolean).join(" · ")),button(v.id===state.version?"已选择":"选择",()=>call("version",{version:v.id})));return row;}));
+  el("version-list").replaceChildren(...state.versions.map(v=>{const row=node("div",null,"row"),icon=node("img");icon.alt="";icon.width=32;icon.height=32;const preset=state.instance_icons[v.id];icon.src="avatar-"+(["grass","ore","pumpkin"].includes(preset)?preset:"grass")+".png";row.append(icon,node("strong",v.id),node("span",[v.minecraft,v.loader,v.loader_version].filter(Boolean).join(" · ")),button(v.id===state.version?"已选择":"选择",()=>call("version",{version:v.id})));return row;}));
   el("instance-name").textContent=state.version||"尚未选择实例";
  });
  patch("rooms",[state.rooms,state.bound,state.user],drawRooms);
@@ -136,7 +136,7 @@ function draw(){
   formValues(form,{...state.settings,theme:state.settings.theme||"system",java_mode:state.settings.java_mode||"auto",isolation:state.settings.isolation||"auto",icon:state.settings.icon||"grass",log_level:state.settings.log_level||"INFO",fullscreen:state.settings.fullscreen||"0"});
   el("memory-value").textContent=mem.value+" MiB";el("java-path").textContent=state.settings.java||"";
   const preset=state.settings.host_presets||{},host=el("host-form");
-  formValues(host,{gamemode:({生存:"survival",创造:"creative",冒险:"adventure",旁观:"spectator"})[preset.mode]||"survival"});host.elements.pvp.checked=preset.pvp!=="禁止";host.elements.commands.checked=Boolean(preset.cheats);
+  formValues(host,{...preset,gamemode:({生存:"survival",创造:"creative",冒险:"adventure",旁观:"spectator"})[preset.mode]||"survival"});host.elements.pvp.checked=preset.pvp!=="禁止";host.elements.commands.checked=Boolean(preset.cheats);
   theme(state.settings.theme);
  });
  el("identity").textContent=(state.roles[state.role]?.name||"未选离线玩家")+" · "+(state.role||"—");
@@ -188,7 +188,7 @@ el("skin-form").onsubmit=e=>{e.preventDefault();const body=bodyOf(e.target);e.ta
 el("unlink").onclick=()=>call("skin",{unlink:true});
 el("settings-form").onsubmit=e=>{e.preventDefault();call("settings",bodyOf(e.target));};
 el("settings-form").elements.memory.oninput=e=>el("memory-value").textContent=e.target.value+" MiB";
-el("host-form").onsubmit=e=>{e.preventDefault();const f=e.target.elements;call("settings",{host_presets:{...(state.settings.host_presets||{}),mode:({survival:"生存",creative:"创造",adventure:"冒险",spectator:"旁观"})[f.gamemode.value],pvp:f.pvp.checked?"允许":"禁止",cheats:f.commands.checked,official_auth:false}});};
+el("host-form").onsubmit=e=>{e.preventDefault();const f=e.target.elements;call("settings",{host_presets:{...bodyOf(e.target),mode:({survival:"生存",creative:"创造",adventure:"冒险",spectator:"旁观"})[f.gamemode.value],pvp:f.pvp.checked?"允许":"禁止",cheats:f.commands.checked,official_auth:false}});};
 window.addEventListener("pywebviewready",async()=>{
  async function tick(){try{state=await window.pywebview.api.snapshot();draw();document.documentElement.dataset.ready="true";}catch(e){toast(e.message);}setTimeout(tick,500);}
  tick();setInterval(refreshRooms,5000);

@@ -149,3 +149,43 @@ class GameAccounts:
             metadata=self.api('')
             if not isinstance(metadata.get('skinDomains'),list) or not metadata.get('signaturePublickey'):raise ValueError('LittleSkin皮肤服务元数据无效')
             return GameAuth(updated['name'],updated['id'],row['accessToken'],metadata)
+
+
+class OfflineSkinProfile:
+    """Expose the signed skin of one chosen role to the offline game process."""
+    def __init__(self, name, identity, signed, metadata):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from urllib.parse import urlsplit
+        expected = "/sessionserver/session/minecraft/profile/" + uuid.UUID(identity).hex
+        value, signature = signed.split(".", 1)
+        response = json.dumps({
+            "id": uuid.UUID(identity).hex,
+            "name": name,
+            "properties": [{"name": "textures", "value": value, "signature": signature}],
+        }).encode()
+        document = json.dumps(metadata).encode()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                path = urlsplit(self.path).path
+                content = document if path == "/" else response if path == expected else None
+                self.send_response(200 if content is not None else 204)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(content or b"")))
+                self.end_headers()
+                if content:
+                    self.wfile.write(content)
+
+            def log_message(self, *_args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever,daemon=True)
+        self.thread.start()
+        self.issuer = f"http://127.0.0.1:{self.server.server_port}"
+        self.metadata = metadata
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)

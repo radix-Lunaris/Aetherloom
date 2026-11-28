@@ -90,3 +90,22 @@ class AccountTests(unittest.TestCase):
             process=SimpleNamespace(stdout=Stream());path=Path(directory)/'game.log'
             collect(process,path,['top-secret']);process.aetherloom_log_thread.join(3)
             self.assertEqual(path.read_bytes(),b'prefix [REDACTED] suffix [REDACTED]\n')
+
+
+class OfflineSkinProfileTests(unittest.TestCase):
+    def test_skin_issuer_serves_only_selected_offline_uuid(self):
+        from urllib.request import urlopen
+        import json
+        from aetherloom.game_accounts import OfflineSkinProfile
+        identity="12a8e0267dfe4fa89df54bc2e9cae1cb"
+        profile=OfflineSkinProfile("OfflinePlayer",identity,"c2tpbg==.c2ln",{"skinDomains":["example.org"]})
+        try:
+            base=profile.issuer+"/sessionserver/session/minecraft/profile/"
+            with urlopen(base+identity+"?unsigned=false",timeout=3) as response:
+                value=json.load(response)
+            self.assertEqual((value["id"],value["name"]),(identity,"OfflinePlayer"))
+            self.assertEqual(value["properties"],[{"name":"textures","value":"c2tpbg==","signature":"c2ln"}])
+            with urlopen(base+"a"*32,timeout=3) as response:
+                self.assertEqual(response.status,204)
+        finally:
+            profile.close()
