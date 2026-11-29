@@ -153,6 +153,8 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             if not source:
                 raise KeyError(candidate)
             self._validate(json.loads(source["manifest"]))
+            if source["candidate"]:
+                c.execute("UPDATE versions SET candidate=0 WHERE id=?",(candidate,))
             c.execute("DELETE FROM retained_versions WHERE room=?",(room,))
             if r["head"]:
                 c.execute("INSERT INTO retained_versions VALUES (?,?)",(room,r["head"]))

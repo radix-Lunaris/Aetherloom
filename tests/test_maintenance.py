@@ -53,7 +53,8 @@ class StorageMaintenanceTests(unittest.TestCase):
         restored=self.store.restore(self.room,"owner",candidate,old)
         self.publish(self.room,b"next",restored)
         collect(self.store,grace=0)
-        self.assertTrue(self.exists(old_digest));self.assertTrue(self.exists(digest))
+        self.assertTrue(self.exists(old_digest));self.assertFalse(self.exists(digest))
+        with self.store.connect() as c:self.assertEqual(c.execute("SELECT candidate FROM versions WHERE id=?",(candidate,)).fetchone()["candidate"],0)
     def test_missing_protected_data_aborts_before_any_deletion(self):
         _,digest=self.publish(self.room,b"current")
         orphan=self.store.put_blob(b"orphan")
