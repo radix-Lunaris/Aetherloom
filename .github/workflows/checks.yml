@@ -43,6 +43,7 @@ jobs:
         run: |
           $env:AETHERLOOM_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'aetherloom-native-smoke'
           python desktop.py --smoke-test
+          python scripts/smoke_native.py
   docker:
     runs-on: ubuntu-latest
     env:

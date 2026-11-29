@@ -358,10 +358,12 @@ class Desktop:
         api = self.api
         if api:
             rooms = api("/api/rooms")
+            user = api("/api/me")
             with self.lock:
                 if self.api is not api:
                     return
                 self.rooms = rooms
+                self.user = user
                 selected=self.data.get("selected_room")
                 if selected and not any(room["id"]==selected for room in rooms):
                     self.data["selected_room"]=""

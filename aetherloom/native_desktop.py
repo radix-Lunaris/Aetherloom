@@ -89,7 +89,7 @@ class Window(ctk.CTk):
         self.progress_bar=ctk.CTkProgressBar(self.progress_panel,height=7)
         self.progress_bar.grid(row=1,column=0,columnspan=2,sticky="ew",padx=12,pady=(2,8))
         self.progress_bar.set(0)
-        left=ctk.CTkScrollableFrame(self,width=215)
+        left=ctk.CTkFrame(self,width=215)
         left.grid(row=2,column=0,sticky="ns",padx=(10,4),pady=8)
         self.navigation={}
         for key,label in (("accounts","游戏账号"),("home","开始游戏"),("instance","实例管理"),("versions","实例列表"),("rooms","共享世界"),("network","联机状态"),("logs","运行记录"),("settings","设置")):
@@ -466,7 +466,8 @@ class Window(ctk.CTk):
                 self.signatures[key]=signature
                 draw(value)
         user=state["user"]
-        self.account.configure(text=(user.get("nickname") or user["name"]) if user else "登录软件账号")
+        if hasattr(self,"render_user"):self.render_user(user)
+        else:self.account.configure(text=(user.get("nickname") or user["name"]) if user else "登录软件账号")
         room=next((r for r in state["rooms"] if r["id"]==state["room"]),None)
         self.room_hint.configure(text="在线房间："+(room["name"] if room else "未绑定"))
         self.offline.configure(state="disabled" if state["busy"] else "normal")

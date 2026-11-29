@@ -43,7 +43,12 @@ class Tip:
         self.popup.overrideredirect(True)
         self.popup.attributes("-topmost",True)
         self.popup.geometry(f"+{self.widget.winfo_rootx()}+{self.widget.winfo_rooty()+self.widget.winfo_height()+5}")
-        ctk.CTkLabel(self.popup,text=self.text,corner_radius=6,fg_color=CARD,text_color=INK).pack(ipadx=8,ipady=4)
+        mask="#010203"
+        self.popup.configure(fg_color=mask)
+        if __import__("os").name=="nt":self.popup.attributes("-transparentcolor",mask)
+        frame=ctk.CTkFrame(self.popup,fg_color=CARD,bg_color=mask,corner_radius=10,border_width=1,border_color=LINE)
+        frame.pack(fill="both",expand=True)
+        ctk.CTkLabel(frame,text=self.text,fg_color="transparent",text_color=INK,font=ctk.CTkFont(size=12)).pack(padx=12,pady=6)
     def hide(self,_=None):
         if self.job:
             self.widget.after_cancel(self.job)
@@ -87,7 +92,10 @@ def symbol(name,color="#45618b"):
         draw.ellipse((20,20,76,76),outline=color,width=width)
         draw.line([(48,30),(48,66)],fill=color,width=width)
         draw.line([(30,48),(66,48)],fill=color,width=width)
-    return ctk.CTkImage(image,size=(21,21))
+    light=Image.new("RGBA",image.size,"#365775")
+    dark=Image.new("RGBA",image.size,"#d6e7ff")
+    light.putalpha(image.getchannel("A"));dark.putalpha(image.getchannel("A"))
+    return ctk.CTkImage(light_image=light,dark_image=dark,size=(24,24))
 
 
 class MovingTabs(ctk.CTkFrame):
@@ -119,6 +127,7 @@ class MovingTabs(ctk.CTkFrame):
             self.canvas.create_text(59+i*114,22,text=label,fill=self.color(ACCENT if key==self.selected else MUTED),
                                     font=("Microsoft YaHei UI",12,"bold" if key==self.selected else "normal"))
     def select(self,key,notify=True):
+        if notify and key==self.selected:return
         target=4+next(i for i,(name,_) in enumerate(self.items) if name==key)*114
         self.selected=key
         if self.timer:self.after_cancel(self.timer)
@@ -287,17 +296,33 @@ class PolishedWindow(Window):
         self.glass_images={}
         self.last_current=None
         self.last_home=None
+        ctk.ThemeManager.theme["CTkFont"]["family"]="Microsoft YaHei UI"
         super().__init__(directory)
         self.title("Aetherloom")
         self.geometry("1180x780")
         self.minsize(980,650)
         self.configure(fg_color=PAPER)
         top=self.account.master
+        top.grid_configure(column=1,columnspan=1)
         top.configure(fg_color=("#edf2fa","#172337"))
+        for child in top.winfo_children():
+            if isinstance(child,ctk.CTkLabel):child.destroy()
+        brand=ctk.CTkFrame(self,fg_color=PAPER,corner_radius=0,width=227)
+        brand.grid(row=0,column=0,sticky="nsew",padx=(12,0))
+        ctk.CTkLabel(brand,text="Aetherloom",text_color=INK,font=ctk.CTkFont(family="Georgia",size=25,weight="bold",slant="italic"),anchor="w").pack(fill="x",padx=12,pady=(8,0))
+        from . import __version__
+        ctk.CTkLabel(brand,text=f"v{__version__}  ·  Powered by Lunaris",text_color=MUTED,font=ctk.CTkFont(size=10),anchor="w").pack(fill="x",padx=13,pady=(0,7))
+        self.user_menu=None
+        self.user_menu_job=None
+        self.user_signature=None
+        self.account.configure(height=40,corner_radius=10)
+        self.account.bind("<Enter>",lambda _:self.schedule_user_menu(),add="+")
+        self.account.bind("<Leave>",lambda _:self.schedule_user_close(),add="+")
         self.account.configure(fg_color=("#e0e9f8","#263b59"),text_color=INK,hover_color=SELECTED)
         left=self.role_list.master
         left.grid_configure(row=1,rowspan=2,padx=(12,0),pady=(10,12))
-        left.configure(fg_color=("#e9eff8","#19263b"),corner_radius=14)
+        left.configure(fg_color=("#e9eff8","#19263b"),corner_radius=12)
+        for button in self.navigation.values():button.pack_configure(pady=3)
         self.progress_panel.grid_configure(row=1,column=1,columnspan=1,padx=(22,24),pady=(10,4))
         self.progress_panel.configure(fg_color=("#e5edf8","#202f45"),corner_radius=10)
         self.progress_text.configure(font=ctk.CTkFont(size=12),text_color=MUTED)
@@ -340,7 +365,7 @@ class PolishedWindow(Window):
         return widget
 
     def tiny(self,parent,icon,label,fn):
-        widget=Button(parent,text="",image=symbol(icon),width=30,height=30,fg_color="transparent",
+        widget=Button(parent,text="",image=symbol(icon,ACCENT[0] if ctk.get_appearance_mode()=="Light" else "#c5d8ef"),width=36,height=36,corner_radius=10,fg_color=("#eef2f7","#33445c"),
                       text_color=INK,hover_color=SELECTED,command=fn)
         widget.pack(side="right",padx=3,pady=6)
         Tip(widget,label)
@@ -369,58 +394,35 @@ class PolishedWindow(Window):
         self.peer_panel=None
 
     def install_glass(self,name,page):
-        # Composite the supplied picture once per size, then apply blur and tint.
-        layer=tk.Label(page,bd=0,highlightthickness=0)
-        layer.place(x=0,y=0,relwidth=1,relheight=1)
-        layer.lower()
-        self.glass_images[name]=[layer,None,None]
+        # Tk child windows cannot alpha-blend over an image. Keep one continuous
+        # precomposited material instead of stacking image labels and canvases.
+        self.glass_images[name]=[None,None,None]
         page.bind("<Configure>",lambda _:self.schedule_glass(name,page),add="+")
         self.schedule_glass(name,page)
     def schedule_glass(self,name,page):
         if name in self.glass_jobs:
             try:self.after_cancel(self.glass_jobs[name])
             except tk.TclError:pass
-        self.glass_jobs[name]=self.after(100,lambda:self.paint_glass(name,page))
+        self.glass_jobs[name]=self.after(80,lambda:self.paint_glass(name,page))
     def paint_glass(self,name,page):
         self.glass_jobs.pop(name,None)
         if not page.winfo_exists():return
-        width,height=max(1,page._parent_canvas.winfo_width()),max(1,page._parent_canvas.winfo_height())
         mode=ctk.get_appearance_mode()
-        key=(width,height,mode)
-        layer,photo,old=self.glass_images[name]
-        if old==key:return
-        source=Image.open(ASSETS/"landscape.webp").convert("RGB")
-        background=ImageOps.fit(source,(width,height)).filter(ImageFilter.GaussianBlur(28)).convert("RGBA")
-        tint=(243,247,253,204) if mode=="Light" else (21,31,48,216)
-        background=Image.alpha_composite(background,Image.new("RGBA",background.size,tint))
-        photo=ImageTk.PhotoImage(background)
-        layer.configure(image=photo)
-        layer.lower()
+        if self.glass_images[name][2]==mode:return
+        page.configure(fg_color=PAPER,bg_color=PAPER,corner_radius=12)
+        page._parent_frame.configure(fg_color=PAPER,bg_color=PAPER)
+        page._parent_canvas.configure(bg=page._apply_appearance_mode(PAPER))
+        # Let CTk propagate the common background into transparent descendants.
         for child in page.winfo_children():
-            if isinstance(child,ctk.CTkFrame) and child.cget("border_width")==0:
-                try:
-                    if child.cget("fg_color")=="transparent" or getattr(child,"_glass_tinted",False):
-                        y=min(height-1,max(0,child.winfo_rooty()-page._parent_canvas.winfo_rooty()+child.winfo_height()//2))
-                        sample=background.getpixel((width//2,y))
-                        color="#%02x%02x%02x"%sample[:3]
-                        child.configure(fg_color=color)
-                        child._glass_tinted=True
-                except (ValueError,tk.TclError):pass
-            elif isinstance(child,ctk.CTkLabel):
-                y=min(height-1,max(0,child.winfo_rooty()-page._parent_canvas.winfo_rooty()))
-                sample=background.getpixel((width//2,y))
-                child.configure(fg_color="#%02x%02x%02x"%sample[:3])
-        canvas=page._parent_canvas
-        canvas.delete("glass-background")
-        canvas.create_image(0,canvas.canvasy(0),image=photo,anchor="nw",tags="glass-background")
-        canvas.tag_lower("glass-background")
-        def scroll(a,b):
-            page._scrollbar.set(a,b)
-            canvas.coords("glass-background",0,canvas.canvasy(0))
-        canvas.configure(yscrollcommand=scroll)
-        self.glass_images[name]=[layer,photo,key]
+            if isinstance(child,ctk.CTkLabel):
+                child.configure(fg_color="transparent",bg_color=PAPER)
+            elif isinstance(child,ctk.CTkFrame) and child.cget("border_width")==0:
+                child.configure(bg_color=PAPER)
+        self.glass_images[name][2]=mode
 
     def show(self,name):
+        if getattr(self,"_shown_page",None)==name:return
+        self._shown_page=name
         if name=="home" and hasattr(self,"home"):
             self.page=name
             self.home.tkraise()
@@ -596,6 +598,7 @@ class PolishedWindow(Window):
         super().tick()
         if not self.winfo_exists() or not hasattr(self,"home"):return
         state=self.state_data
+        self.render_user(state.get("user"))
         current=(state.get("role"),state.get("version"),tuple(self.controller.faces))
         if current!=self.last_current:
             self.last_current=current
@@ -673,7 +676,8 @@ class PolishedWindow(Window):
         self.accent_color=color
         for name in ("CTkButton","CTkOptionMenu","CTkCheckBox","CTkRadioButton"):
             ctk.ThemeManager.theme[name]["fg_color"]=list(ACCENT) if name!="CTkButton" else color
-        self.show(self.page)
+        for key,button in self.navigation.items():
+            button.configure(fg_color=SELECTED if key==self.page else "transparent",text_color=INK,hover_color=SELECTED)
     def choose_accent(self,label):
         color=ACCENTS.get(label)
         if not color:
@@ -809,8 +813,69 @@ class PolishedWindow(Window):
 
     def skin(self):
         self.credentials("LittleSkin 皮肤","绑定皮肤",lambda body:self.invoke("skin",body))
+    def render_user(self,user):
+        signature=repr(user)
+        if signature==self.user_signature:return
+        self.user_signature=signature
+        self.close_user_menu()
+        if not user:
+            self.account.configure(text="登录软件账号",image=None,compound="left")
+            return
+        avatar=user.get("avatar","initial")
+        if avatar not in ("grass","bee","fox","slime","ore","pumpkin"):avatar="initial"
+        if avatar=="initial":
+            image=Image.new("RGBA",(64,64),ACCENT[0])
+            draw=ImageDraw.Draw(image)
+            from PIL import ImageFont
+            font=ImageFont.truetype("arial.ttf",36)
+            letter=(user.get("nickname") or user["name"])[:1].upper()
+            draw.text((32,31),letter,font=font,fill="white",anchor="mm")
+        else:
+            image=Image.open(Path(__file__).with_name("panel")/("avatar-"+avatar+".png"))
+        self.software_avatar=ctk.CTkImage(image,size=(29,29))
+        group={"root":"ROOT","admin":"管理员","player":"普通玩家"}.get(user.get("role"),user.get("role","玩家"))
+        self.account.configure(text=(user.get("nickname") or user["name"])+"  ·  "+group+"  ⌄",image=self.software_avatar,compound="left")
+    def schedule_user_menu(self):
+        if not self.controller.user:return
+        if self.user_menu_job:self.after_cancel(self.user_menu_job)
+        self.user_menu_job=self.after(170,self.open_user_menu)
+    def schedule_user_close(self):
+        if self.user_menu_job:self.after_cancel(self.user_menu_job)
+        self.user_menu_job=self.after(250,self.close_user_if_outside)
+    def close_user_if_outside(self):
+        x,y=self.winfo_pointerxy()
+        for widget in (self.account,self.user_menu):
+            if widget and widget.winfo_exists() and widget.winfo_rootx()<=x<widget.winfo_rootx()+widget.winfo_width() and widget.winfo_rooty()<=y<widget.winfo_rooty()+widget.winfo_height():return
+        self.close_user_menu()
+    def close_user_menu(self):
+        self.user_menu_job=None
+        if self.user_menu and self.user_menu.winfo_exists():self.user_menu.destroy()
+        self.user_menu=None
+    def open_user_menu(self):
+        self.user_menu_job=None
+        if not self.controller.user:return
+        if self.user_menu and self.user_menu.winfo_exists():return
+        popup=ctk.CTkToplevel(self)
+        self.user_menu=popup
+        popup.overrideredirect(True);popup.attributes("-topmost",True)
+        mask="#010203";popup.configure(fg_color=mask)
+        if __import__("os").name=="nt":popup.attributes("-transparentcolor",mask)
+        frame=ctk.CTkFrame(popup,fg_color=CARD,bg_color=mask,corner_radius=12,border_width=1,border_color=LINE)
+        frame.pack(fill="both",expand=True)
+        def action(text,fn):
+            def run():self.close_user_menu();fn()
+            Button(frame,text=text,width=178,height=36,anchor="w",fg_color="transparent",hover_color=SELECTED,text_color=INK,command=run).pack(fill="x",padx=6,pady=3)
+        action("用户中心  ↗",lambda:self.invoke("center"))
+        action("切换软件账号",lambda:self.invoke("logout",done=lambda _:self.account_menu()))
+        action("退出登录",lambda:self.invoke("logout"))
+        popup.update_idletasks()
+        popup.geometry(f"+{self.account.winfo_rootx()+self.account.winfo_width()-popup.winfo_reqwidth()}+{self.account.winfo_rooty()+self.account.winfo_height()+5}")
+        popup.bind("<Leave>",lambda _:self.schedule_user_close())
+        popup.bind("<Escape>",lambda _:self.close_user_menu())
     def account_menu(self):
-        if self.controller.user:return super().account_menu()
+        if self.controller.user:
+            self.open_user_menu()
+            return
         self.credentials("登录 Aetherloom","登录",lambda body:self.invoke("login",body),server=True)
     def credentials(self,title,submit,action,server=False):
         from .login_dialog import collect_credentials
