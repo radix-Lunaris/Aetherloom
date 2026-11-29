@@ -152,9 +152,11 @@ class Window(ctk.CTk):
 
     def show(self,name):
         self.page=name
-        self.pages[name].tkraise()
+        self.pages[name]._parent_frame.tkraise()
         for key,button in self.navigation.items():
-            button.configure(border_width=2 if key==name else 0)
+            button.configure(border_width=0,fg_color=("#e4ecff","#2b3550") if key==name else "transparent",
+                             text_color=("#1b3e82","#c1d8ff") if key==name else ("#344054","#d0d5dd"),
+                             hover_color=("#e4ecff","#2b3550"))
         if name=="instance" and self.controller.data.get("version"):self.files()
         if name=="rooms" and self.controller.api:self.invoke("refresh")
         if name=="network" and not self.controller.nat and "--smoke-test" not in __import__("sys").argv:self.invoke("nat")
