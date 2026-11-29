@@ -19,6 +19,11 @@ CARD=("#fbfcff","#29364b")
 LINE=("#dbe3ef","#3c4c64")
 ACCENT=("#416cbd","#a7c6ff")
 SELECTED=("#dce8ff","#314d73")
+ACCENTS={"松石绿":"#477c70","暮紫":"#796899","琥珀":"#99713f","玫瑰":"#a3667e","石墨":"#566471","湖蓝":"#416cbd"}
+def tint(color,target,amount):
+    values=[int(color[i:i+2],16) for i in (1,3,5)]
+    return "#"+"".join(f"{round(v+(target-v)*amount):02x}" for v in values)
+
 
 
 class Tip:
@@ -127,20 +132,81 @@ class MovingTabs(ctk.CTkFrame):
         if notify:self.command(key)
 
 
-class SplitLaunch(ctk.CTkFrame):
+class SplitLaunch(tk.Canvas):
+    """Draw on the real wallpaper crop; no opaque frame between launch actions."""
     def __init__(self,parent,label,command,choices):
-        super().__init__(parent,fg_color=("#f8fbff","#22324a"),corner_radius=12,border_width=1,border_color=LINE)
-        self.title=label
-        self.main=Button(self,text=label,width=163,height=52,fg_color="transparent",text_color=INK,
-                         hover_color=SELECTED,command=command)
-        self.main.pack(side="left",padx=(4,0),pady=4)
-        self.arrow=Button(self,text="",image=symbol("arrow"),width=30,height=52,fg_color="transparent",
-                          hover_color=SELECTED,command=lambda:self.open(choices))
-        self.arrow.pack(side="right",padx=(0,4),pady=4)
+        super().__init__(parent,width=204,height=60,highlightthickness=0,bd=0,cursor="hand2",takefocus=True)
+        self.title,self.command,self.choices=label,command,choices
+        self.main=self
+        self.subtitle=""
+        self.enabled=True
+        self.warning=False
+        self.hover=0.
+        self.animation=None
         self.pending=None
-        self.arrow.bind("<Enter>",lambda _:self.schedule(choices),add="+")
-        self.arrow.bind("<Leave>",self.cancel,add="+")
         self.menu=None
+        self.bind("<Configure>",lambda _:self.draw())
+        self.bind("<Motion>",self.motion)
+        self.bind("<Leave>",lambda _:(self.cancel(),self.animate(0)))
+        self.bind("<ButtonPress-1>",lambda _:self.animate(.45))
+        self.bind("<ButtonRelease-1>",self.click)
+        self.bind("<Return>",lambda _:self.command() if self.enabled else None)
+        self.bind("<space>",lambda _:self.command() if self.enabled else None)
+        self.bind("<Down>",lambda _:self.open(choices))
+    def configure(self,cnf=None,**kwargs):
+        changed=False
+        if "state" in kwargs:
+            value=kwargs.pop("state")!="disabled"
+            changed|=value!=self.enabled;self.enabled=value
+        if "text_color" in kwargs:
+            value=kwargs.pop("text_color")!=INK
+            changed|=value!=self.warning;self.warning=value
+        if "text" in kwargs:kwargs.pop("text")
+        result=super().configure(cnf,**kwargs) if cnf is not None or kwargs else None
+        if changed:self.draw()
+        return result
+    config=configure
+    def animate(self,target):
+        if self.animation:self.after_cancel(self.animation)
+        start=self.hover
+        def step(frame=0):
+            t=min(1,frame/7)
+            self.hover=start+(target-start)*(1-(1-t)**3)
+            self.draw()
+            self.animation=self.after(16,lambda:step(frame+1)) if t<1 else None
+        step()
+    def motion(self,event):
+        self.animate(1)
+        if event.x>169:self.schedule(self.choices)
+        else:self.cancel()
+    def click(self,event):
+        self.animate(1)
+        if event.x>169:self.open(self.choices)
+        elif self.enabled:self.command()
+    def draw(self):
+        if not hasattr(self.master,"background"):return
+        width,height=204,60
+        x,y=self.winfo_x(),self.winfo_y()
+        base=self.master.background.crop((x,y,x+width,y+height)).convert("RGBA")
+        layer=Image.new("RGBA",(width,height))
+        brush=ImageDraw.Draw(layer)
+        rgb=tuple(int(ACCENT[0][i:i+2],16) for i in (1,3,5))
+        opacity=int((222 if self.enabled else 130)+self.hover*20)
+        brush.rounded_rectangle((1,1,202,58),radius=12,fill=(*rgb,min(255,opacity)),outline=(255,255,255,70),width=1)
+        brush.line((169,13,169,46),fill=(255,255,255,65))
+        self.photo=ImageTk.PhotoImage(Image.alpha_composite(base,layer))
+        self.delete("all")
+        self.create_image(0,0,image=self.photo,anchor="nw")
+        color="#ffffff" if self.enabled else "#d9dfdc"
+        self.create_text(84,21 if self.subtitle else 30,text=self.title,fill=color,font=("Microsoft YaHei UI",12,"bold"))
+        if self.subtitle:
+            subtitle=self.subtitle if len(self.subtitle)<22 else self.subtitle[:20]+"…"
+            self.create_text(84,42,text=subtitle,fill="#ffe0ac" if self.warning else "#ecf0ec",font=("Microsoft YaHei UI",9))
+        self.create_line(181,27,186,32,191,27,fill="white",width=2)
+    def display(self,subtitle,enabled):
+        self.subtitle,self.enabled=subtitle,enabled
+        self.draw()
+
     def schedule(self,choices):
         self.cancel()
         self.pending=self.after(250,lambda:self.open(choices))
@@ -177,10 +243,6 @@ class SplitLaunch(ctk.CTkFrame):
             focused=self.menu.focus_get()
             if focused is None or not str(focused).startswith(str(self.menu)+"."):
                 self.menu.destroy()
-    def display(self,subtitle,enabled):
-        short=subtitle if len(subtitle)<23 else subtitle[:21]+"…"
-        self.main.configure(text=self.title+("\n"+short if short else ""),state="normal" if enabled else "disabled")
-        Tip(self.main,subtitle or self.title)
 
 
 class Landscape(ctk.CTkFrame):
@@ -206,11 +268,14 @@ class Landscape(ctk.CTkFrame):
             alpha=int(115*(y-(h-190))/190)
             draw.line((0,y,w,y),fill=(9,20,32,max(0,alpha)))
         background=Image.alpha_composite(background.convert("RGBA"),shade)
+        self.background=background
         self.photo=ImageTk.PhotoImage(background)
         self.canvas.delete("wallpaper")
         self.canvas.create_image(0,0,image=self.photo,anchor="nw",tags="wallpaper")
         self.canvas.tag_lower("wallpaper")
         self.canvas.coords("title",30,h-24)
+        for child in self.winfo_children():
+            if isinstance(child,SplitLaunch):child.draw()
 
 
 class PolishedWindow(Window):
@@ -251,12 +316,10 @@ class PolishedWindow(Window):
         self.home=Landscape(self.content)
         self.home.grid(row=0,column=0,sticky="nsew")
         self.pages["home"]=self.home
-        self.launch_controls=ctk.CTkFrame(self.home,fg_color="transparent")
-        self.launch_controls.place(relx=1,rely=1,x=-24,y=-24,anchor="se")
-        self.launch_offline=SplitLaunch(self.launch_controls,"离线启动",lambda:self.invoke("offline"),self.offline_choices)
-        self.launch_offline.pack(side="left",padx=(0,12))
-        self.launch_online=SplitLaunch(self.launch_controls,"在线启动",self.online_start,self.online_choices)
-        self.launch_online.pack(side="left")
+        self.launch_offline=SplitLaunch(self.home,"离线启动",lambda:self.invoke("offline"),self.offline_choices)
+        self.launch_offline.place(relx=1,rely=1,x=-242,y=-24,anchor="se")
+        self.launch_online=SplitLaunch(self.home,"在线启动",self.online_start,self.online_choices)
+        self.launch_online.place(relx=1,rely=1,x=-24,y=-24,anchor="se")
         self.offline=self.launch_offline.main
         self.online=self.launch_online.main
         self.room_hint=ctk.CTkLabel(self.home,text="")
@@ -265,6 +328,7 @@ class PolishedWindow(Window):
         self.isolation.configure(values=["自动判断版本隔离","启用独立运行目录","共用游戏根目录"])
         self.instance_icon.configure(values=["默认加载器图标","草方块","矿石","南瓜"])
         self.decorate_settings()
+        self.apply_accent(self.controller.data.get("accent","#477c70"))
         self.show("home")
         self.update_idletasks()
 
@@ -574,7 +638,55 @@ class PolishedWindow(Window):
             control=ctk.CTkOptionMenu(row,values=values,width=210) if values else ctk.CTkCheckBox(row,text="全屏")
             control.pack(side="right",padx=8,pady=10)
             setattr(self,key,control)
+        row=self.row(page)
+        ctk.CTkLabel(row,text="主题强调色",text_color=INK,font=ctk.CTkFont(size=14,weight="bold")).pack(side="left",padx=5,pady=12)
+        self.accent_choice=ctk.CTkOptionMenu(row,values=[*ACCENTS,"自定义…"],width=210,command=self.choose_accent)
+        self.accent_choice.pack(side="right",padx=8,pady=10)
         self.memory_slider.configure(command=self.memory_changed)
+    def apply_accent(self,color):
+        global ACCENT,SELECTED
+        if not __import__("re").fullmatch(r"#[0-9a-fA-F]{6}",color):color="#477c70"
+        old_accent,old_selected=ACCENT,SELECTED
+        ACCENT=(color,tint(color,255,.55))
+        SELECTED=(tint(color,255,.83),tint(color,0,.48))
+        def visit(widget):
+            for attribute in ("fg_color","text_color","border_color","hover_color"):
+                try:
+                    value=widget.cget(attribute)
+                    if value==old_accent:widget.configure(**{attribute:ACCENT})
+                    elif value==old_selected:widget.configure(**{attribute:SELECTED})
+                except (ValueError,tk.TclError):pass
+            if isinstance(widget,ctk.CTkButton):widget.configure(hover_color=SELECTED)
+            elif isinstance(widget,ctk.CTkOptionMenu):
+                widget.configure(fg_color=color,button_color=tint(color,0,.12),button_hover_color=tint(color,255,.12),dropdown_hover_color=SELECTED)
+            elif isinstance(widget,ctk.CTkSlider):
+                widget.configure(progress_color=color,button_color=color,button_hover_color=tint(color,255,.15))
+            elif isinstance(widget,(ctk.CTkRadioButton,ctk.CTkCheckBox)):
+                widget.configure(fg_color=color,hover_color=tint(color,255,.15))
+            for child in widget.winfo_children():visit(child)
+        visit(self)
+        self.progress_bar.configure(progress_color=ACCENT)
+        self.percent.configure(text_color=ACCENT)
+        self.tabs.draw()
+        self.launch_offline.draw();self.launch_online.draw()
+        self.accent_choice.set(next((label for label,value in ACCENTS.items() if value==color),"自定义…"))
+        self.accent_color=color
+        for name in ("CTkButton","CTkOptionMenu","CTkCheckBox","CTkRadioButton"):
+            ctk.ThemeManager.theme[name]["fg_color"]=list(ACCENT) if name!="CTkButton" else color
+        self.show(self.page)
+    def choose_accent(self,label):
+        color=ACCENTS.get(label)
+        if not color:
+            from tkinter.colorchooser import askcolor
+            _,color=askcolor(initialcolor=self.accent_color,parent=self,title="选择主题色")
+            if not color:
+                self.accent_choice.set(next((key for key,value in ACCENTS.items() if value==self.accent_color),"自定义…"))
+                return
+        self.apply_accent(color)
+        with self.controller.lock:
+            self.controller.data["accent"]=color
+            self.controller._save()
+
     def theme_changed(self,value):
         ctk.set_appearance_mode({"跟随系统":"system","亮色":"light","暗色":"dark"}.get(value,value))
         for name,page in self.pages.items():
@@ -582,7 +694,7 @@ class PolishedWindow(Window):
         self.tabs.draw()
     def save_settings(self):
         body={key:field.get() for key,field in self.fields.items()}
-        body.update(theme={"跟随系统":"system","亮色":"light","暗色":"dark"}.get(self.theme.get(),"system"),
+        body.update(accent=self.accent_color,theme={"跟随系统":"system","亮色":"light","暗色":"dark"}.get(self.theme.get(),"system"),
                     java_mode="manual" if self.java_mode.get()=="手动指定 Java" else "auto",
                     isolation={"自动判断版本隔离":"auto","启用独立运行目录":"on","共用游戏根目录":"off"}[self.isolation.get()],
                     fullscreen="1" if self.fullscreen.get() else "0",log_level=self.log_level.get(),

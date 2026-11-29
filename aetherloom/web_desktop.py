@@ -144,7 +144,7 @@ class Desktop:
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
                         busy=bool(self.job or self.process), progress=self.progress, network=self._network(), logs=self.logs,
-                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","transfer_workers","log_level","host_presets")},
+                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","accent","transfer_workers","log_level","host_presets")},
                         physical_memory=(physical_memory_mib() or (16384,16384))[0])
 
     def invoke(self, action, payload):
@@ -280,9 +280,11 @@ class Desktop:
     def _settings(self, body):
         with self.lock:
             self._idle()
-            allowed = {*OPTIONS,"url","theme","transfer_workers","log_level","host_presets"}
+            allowed = {*OPTIONS,"url","theme","accent","transfer_workers","log_level","host_presets"}
             if body.keys()-allowed:
                 raise ValueError("未知设置")
+            if "accent" in body and not __import__("re").fullmatch(r"#[0-9a-fA-F]{6}",str(body["accent"])):
+                raise ValueError("主题色必须为六位十六进制颜色")
             if "url" in body and not self._server_url(body["url"]):
                 raise ValueError("请输入有效的 HTTPS 服务地址")
             if "memory" in body and not 512 <= int(body["memory"]) <= 65536:
