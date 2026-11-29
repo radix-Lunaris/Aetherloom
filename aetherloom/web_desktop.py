@@ -268,8 +268,12 @@ class Desktop:
                 new = game_uuid(name, body.get("uuid"))
                 if new != key and new in roles:
                     raise ValueError("这个 UUID 已属于现有角色")
-                old = roles.pop(key, {})
-                roles[new] = {**old,"name":name}
+                old = roles.get(key, {})
+                avatar=body.get("avatar",old.get("avatar","auto"))
+                if avatar not in ("auto","steve","alex"):
+                    raise ValueError("请选择有效头像")
+                roles.pop(key,None)
+                roles[new] = {**old,"name":name,"avatar":avatar}
                 self.data["desktop_role"] = new
             self._save()
 
@@ -356,6 +360,10 @@ class Desktop:
                 if self.api is not api:
                     return
                 self.rooms = rooms
+                selected=self.data.get("selected_room")
+                if selected and not any(room["id"]==selected for room in rooms):
+                    self.data["selected_room"]=""
+                    self._save()
                 room = self.phase.get("room") if self.session else self.data.get("selected_room")
                 previous = self.presence_room
                 bound = room in self.data.get("room_bindings",{})

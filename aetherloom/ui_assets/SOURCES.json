@@ -1,0 +1,8 @@
+{
+  "neoforge": "https://raw.githubusercontent.com/neoforged/.github/main/art/neoforged.ico",
+  "forge": "https://raw.githubusercontent.com/MinecraftForge/MinecraftForge/26.3/forge_installer_logo.png",
+  "fabric": "https://fabricmc.net/assets/logo.png",
+  "steve": "https://assets.mojang.com/SkinTemplates/steve.png",
+  "alex": "https://assets.mojang.com/SkinTemplates/alex.png",
+  "landscape": "User-supplied reference background"
+}

@@ -112,6 +112,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 raise HTTPException(404, "资源不存在")
             return FileResponse(static / f"avatar-{name}.png", media_type="image/png")
 
+        @app.get('/particle-block.js')
+        def particle_block():
+            return FileResponse(static/'particle-block.js',media_type='application/javascript')
+
         @app.get('/panel.css')
         def panel_css():
             return FileResponse(static/'panel.css', media_type='text/css')

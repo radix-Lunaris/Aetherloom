@@ -34,7 +34,9 @@ class Button(ctk.CTkButton):
     """Give every action visible press, hover and completion feedback."""
     def __init__(self,parent,**kwargs):
         self.handler=kwargs.pop("command",lambda:None)
-        super().__init__(parent,command=self.activate,height=35,corner_radius=7,**kwargs)
+        kwargs.setdefault("height",35)
+        kwargs.setdefault("corner_radius",7)
+        super().__init__(parent,command=self.activate,**kwargs)
         self._held=False
         self.bind("<ButtonPress-1>",self.press,add="+")
         self.bind("<ButtonRelease-1>",self.release,add="+")

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'"><title>Aetherloom</title><link rel="stylesheet" href="desktop-login.css"><script defer src="desktop-login.js"></script><script defer src="particle-block.js"></script></head><body>
+<aside><canvas class="point-field" aria-hidden="true"></canvas><div class="brand">AETHERLOOM<span>让每一次相聚，都接续同一个世界。</span></div></aside>
+<main><div class="eyebrow">WELCOME BACK</div><h1 id="title">登录 Aetherloom</h1><p id="description">登录后接续你的共享世界。</p><form id="login">
+<label id="server-field">服务器地址<input id="url" type="url" placeholder="https://服务器地址" autocomplete="url"></label>
+<label>账号<input id="username" autocomplete="username" required autofocus></label>
+<label>密码<input id="password" type="password" autocomplete="current-password" required></label>
+<label id="role-field" hidden>皮肤角色（可选）<input id="role" autocomplete="off" placeholder="留空时使用默认角色"></label>
+<label id="remember-field" class="remember"><input id="remember" type="checkbox">记住登录状态</label>
+<p id="error" role="alert"></p><div class="actions"><button type="button" id="cancel">取消</button><button type="submit" id="submit">登录</button></div>
+</form></main></body></html>

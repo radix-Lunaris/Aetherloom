@@ -33,3 +33,7 @@ MCSync 区块与 NBT 处理来自 b31d0f9，原许可证及来源信息位于 ae
 应用 UDP 转发、UdpHub 应用数据报分流及 UDP 中继基于 CraftLink dev 1fd395671474d15f1f24a4404699befb3c4c4754，使用 Aetherloom HTTPS 账号、会话代次和短期端点授权。
 
 桌面及 Web 管理界面的配色、字号和控件规格参照 MCsaves-sync b31d0f9 的 client/ui/design.py 和客户端页面。
+
+## Launcher display assets
+
+Steve/Alex head thumbnails come from Mojang skin templates. Forge, NeoForge and Fabric icons identify installed loaders. Exact download URLs are recorded in aetherloom/ui_assets/SOURCES.json. The landscape was supplied by the user. Action glyphs and native layouts are original project implementations.
