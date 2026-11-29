@@ -1,0 +1,9 @@
+[Unit]
+Description=Aetherloom verified deployment backup retention
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/aetherloom/scripts/prune_backups.py --root /opt/aetherloom/backups --keep 2 --apply
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=128M
+CPUQuota=25%

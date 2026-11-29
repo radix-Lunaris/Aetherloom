@@ -76,8 +76,13 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             from .datagram_relay import DatagramRelay
             host,port=udp_bind.rsplit(":",1)
             udp_transport,relay.datagrams=await asyncio.get_running_loop().create_datagram_endpoint(DatagramRelay,local_addr=(host,int(port)))
+        from .maintenance import worker
+        maintenance=asyncio.create_task(worker(store))
         try:yield
         finally:
+            maintenance.cancel()
+            from contextlib import suppress
+            with suppress(asyncio.CancelledError):await maintenance
             if udp_transport:udp_transport.close()
             if relay.rendezvous:relay.rendezvous.close()
     app = FastAPI(title="Aetherloom", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,lifespan=lifespan)
@@ -535,6 +540,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     def recovery_start(room:str,user=Depends(participant)):
         ticket=secrets.token_urlsafe(32)
         with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
             if not c.execute('SELECT 1 FROM rooms WHERE id=?',(room,)).fetchone():raise HTTPException(404,'房间不存在')
             c.execute('DELETE FROM recovery_uploads WHERE expires<? OR (room=? AND actor=?)',(time.time(),room,user['name']))
             c.execute('INSERT INTO recovery_uploads VALUES (?,?,?,?)',(hashlib.sha256(ticket.encode()).hexdigest(),room,user['name'],time.time()+3600))

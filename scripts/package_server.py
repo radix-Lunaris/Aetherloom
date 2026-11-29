@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parent.parent
 output=root/'release/Aetherloom-Server.tar.gz'
 output.parent.mkdir(exist_ok=True)
 files=[root/x for x in ('compose.yaml','compose.offline.yaml','.dockerignore','.env.example','LICENSE','THIRD_PARTY.md','DEPLOY.md','PLAY.md')]
-files += [root/'scripts'/x for x in ('render_nginx.py','check_mysql.py')]
+files += [root/'scripts'/x for x in ('render_nginx.py','check_mysql.py','prune_backups.py')]
 for directory in ('aetherloom','server'):
     files.extend(p for p in (root/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc')
 with tarfile.open(output,'w:gz') as archive:

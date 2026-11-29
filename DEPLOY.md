@@ -78,3 +78,17 @@ Compose 使用同一应用镜像运行独立 `stun` 服务，内存上限 64 MiB
 ## v0.4.0a16 面板入口服务
 
 升级时保留既有 .env、数据卷和 Nginx 配置。容器使用本机 /run/aetherloom-panel 下的 Unix socket，请先安装宿主机服务。将 server/panel_agent.py 和 aetherloom/panel_entry.py 分别安装到 /opt/aetherloom/panel-agent/server 和 /opt/aetherloom/panel-agent/aetherloom，目录及脚本归 root。将 server/aetherloom-panel.service 安装到 /etc/systemd/system，执行 systemctl daemon-reload 和 systemctl enable --now aetherloom-panel。首次启动会导入 /etc/nginx/sites-available/aetherloom-https 的现有入口并在私有目录 /var/lib/aetherloom-panel 持久化设置。改域名前先准备 DNS 和对应的有效证书，端口需在云安全组放行。试运行后从新入口登录确认，超时 180 秒回退。应用 UDP 使用 47192/udp，需配合 Docker、主机防火墙和云安全组；原有 TCP HTTPS 和 STUN 继续使用各自的端口。
+
+## 存储与备份保留
+
+内容块按 SHA-256 去重；正常提交成功后，旧版本独有内容进入回收，不保留无限历史世界副本。数据库保留历史清单用于父版本识别，不保证旧普通版本可下载。当前权威世界、未审批恢复候选和最近一次恢复前的版本受保护。
+
+空闲时默认每 600 秒检查不可达块，标记满 3600 秒后分批删除；有活动 Host/上传/恢复上传时跳过。通过 AETHERLOOM_GC_INTERVAL、AETHERLOOM_GC_GRACE 设置检查周期和宽限秒数。SHA-256 地址不可直接原地覆盖，先原子提交新清单，再删除无引用的旧内容。
+
+服务器升级备份只保留最近两份已完成副本。安装小时维护任务：
+~~~sh
+cp server/aetherloom-backup-retention.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now aetherloom-backup-retention.timer
+~~~
+执行 python3 scripts/prune_backups.py --root /opt/aetherloom/backups 先查看计划，加 --apply 才清理。最新保留副本校验失败、存在链接或路径异常时停止删除。备份保留工具不访问 Docker 存档卷，不清理其他项目。

@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, owner TEXT, epoch INTEGER 
 CREATE TABLE IF NOT EXISTS managers(room TEXT, actor TEXT, PRIMARY KEY(room,actor));
 CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, room TEXT, parent TEXT, manifest TEXT,
  candidate INTEGER, actor TEXT);
+CREATE TABLE IF NOT EXISTS retained_versions(room TEXT PRIMARY KEY, version TEXT);
+CREATE TABLE IF NOT EXISTS gc_pending(digest TEXT PRIMARY KEY, first_seen REAL);
+CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, actor TEXT, expires REAL);
 """)
 
     @contextmanager
@@ -121,8 +124,9 @@ CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, room TEXT, parent TEXT,
             return vid
 
     def candidate(self, room, actor, parent, manifest):
-        self._validate(manifest)
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._validate(manifest)
             if not c.execute("SELECT 1 FROM rooms WHERE id=?", (room,)).fetchone():
                 raise KeyError(room)
             if parent and not c.execute('SELECT 1 FROM versions WHERE id=? AND room=?',(parent,room)).fetchone():
@@ -149,6 +153,9 @@ CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, room TEXT, parent TEXT,
             if not source:
                 raise KeyError(candidate)
             self._validate(json.loads(source["manifest"]))
+            c.execute("DELETE FROM retained_versions WHERE room=?",(room,))
+            if r["head"]:
+                c.execute("INSERT INTO retained_versions VALUES (?,?)",(room,r["head"]))
             vid = uuid.uuid4().hex
             c.execute("INSERT INTO versions VALUES (?,?,?,?,0,?)",
                       (vid,room,r["head"],source["manifest"],actor))
