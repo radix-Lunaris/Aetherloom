@@ -555,7 +555,7 @@ class Window(ctk.CTk):
             self.select_world(self.world_menu.get())
             try:self.world_scan_key=self.world_signature(run)
             except OSError:pass
-        self.task(lambda:discover(run),done)
+        self.task(lambda:discover(run,[b["world"] for b in self.bindings.values() if b.get("world")]),done)
 
     def select_world(self,label):
         world=self.world_choices.get(label)

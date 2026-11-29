@@ -101,3 +101,21 @@ class StatusAndCompatibilityTests(unittest.TestCase):
         for invalid in ({'minecraft':'None'},'a friendly profile',{'loader':'forge'}):
             with self.assertRaisesRegex(ValueError,'明确的Minecraft'):
                 validate({'minecraft':'1.20.1'},invalid,backend='agent')
+
+
+class ManagedWorldTests(unittest.TestCase):
+    def test_cloud_copy_exclusions(self):
+        from aetherloom.worlds import managed_world
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            self.assertFalse(managed_world(root/"Singleplayer"))
+            self.assertTrue(managed_world(root/"Aetherloom-123456"))
+            self.assertTrue(managed_world(root/"Aetherloom-Recovery-123456"))
+            original=root/"OriginalName"
+            self.assertTrue(managed_world(original,[original]))
+            marker=root/"RenamedCopy"/".aetherloom"
+            marker.mkdir(parents=True)
+            (marker/"pending-session.json").write_text("{}")
+            self.assertTrue(managed_world(marker.parent))

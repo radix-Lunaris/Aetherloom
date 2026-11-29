@@ -574,7 +574,7 @@ class Desktop:
 
     def _worlds(self, _body):
         from .worlds import discover
-        worlds = discover(self._binding()["run"])
+        worlds = discover(self._binding()["run"],[b["world"] for b in self.data.get("room_bindings",{}).values() if b.get("world")])
         for world in worlds:
             path = Path(world["path"]) / "icon.png"
             try:
@@ -607,6 +607,9 @@ class Desktop:
         world = inside(saves,body["world"])
         if world.parent != saves or not (world/"level.dat").is_file():
             raise ValueError("请选择该实例下的有效世界")
+        from .worlds import managed_world
+        if managed_world(world,[b["world"] for b in self.data.get("room_bindings",{}).values() if b.get("world")]):
+            raise ValueError("共享世界的本地副本须通过房间操作")
         return world
 
     def _publish(self, body):

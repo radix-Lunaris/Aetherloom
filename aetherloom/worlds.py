@@ -73,11 +73,21 @@ def publication_needs_version_confirmation(metadata, expected):
             return True
     raise ValueError(f'存档版本 {version or "未知"} 与游戏 {expected} 不同，请先在个人模式核对并保存为目标版本')
 
-def discover(run):
+def managed_world(path, exclusions=()):
+    path=Path(path)
+    normalized=path.resolve()
+    if any(normalized==Path(value).resolve() for value in exclusions):
+        return True
+    return (path.name.startswith("Aetherloom-") or
+            (path/".aetherloom"/"cloud-world.json").exists() or
+            (path/".aetherloom"/"pending-session.json").exists())
+
+def discover(run, exclusions=()):
     run=Path(run).resolve();saves=run/'saves';found=[]
     if not saves.is_dir() or saves.is_symlink() or not saves.resolve().is_relative_to(run):return []
     for path in sorted(saves.iterdir())[:1000]:
         if path.is_symlink() or not path.is_dir() or not path.resolve().is_relative_to(saves.resolve()):continue
+        if managed_world(path,exclusions):continue
         if not (path/'level.dat').is_file() and not (path/'level.dat_old').is_file():continue
         record={'path':str(path.resolve()),'folder':path.name,'world_name':path.name,'game_version':'','error':None}
         try:record.update(level_info(path/'level.dat'))

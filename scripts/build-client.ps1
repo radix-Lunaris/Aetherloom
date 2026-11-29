@@ -20,7 +20,7 @@ Copy-Item aetherloom/vendor/mcsync/SOURCE.json -Destination (Join-Path $licenses
 Copy-Item aetherloom/vendor/mcsync/LICENSE -Destination (Join-Path $licensesRoot 'MCSync-LICENSE.txt')
 Copy-Item aetherloom/vendor/craftlink/SOURCE.json -Destination (Join-Path $licensesRoot 'CraftLink-SOURCE.json')
 Copy-Item bridge/SOURCE.json -Destination (Join-Path $licensesRoot 'Aetherloom-Bridge-SOURCE.json')
-foreach ($package in @('customtkinter-5.2.2.dist-info','websockets-15.0.1.dist-info','pillow-13.0.0.dist-info','pywebview-6.1.dist-info','pythonnet-3.2.1.dist-info','bottle-0.13.5.dist-info','proxy_tools-0.1.0.dist-info','clr_loader-0.3.1.dist-info','cffi-2.1.1.dist-info','pycparser-3.12.dist-info')) {
+foreach ($package in @('customtkinter-5.2.2.dist-info','websockets-15.0.1.dist-info','pillow-13.0.0.dist-info')) {
     $packageRoot = Join-Path $projectRoot ".venv/Lib/site-packages/$package"
     foreach ($notice in (Get-ChildItem -LiteralPath $packageRoot -Recurse -File | Where-Object { $_.Name -match 'LICENSE|COPYING|METADATA' })) {
         Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $licensesRoot ($package + '-' + $notice.Name))
@@ -38,6 +38,6 @@ $buildInfo = @{ version = $version; source_commit = $sourceCommit; built_utc = [
 $infoPath = Join-Path $scratchRoot 'BUILD_INFO.json'
 [IO.File]::WriteAllText($infoPath, ($buildInfo | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 $assetsRoot = Join-Path $projectRoot 'assets'
-& ./.venv/Scripts/python.exe -m PyInstaller --noconfirm --windowed --onefile --name Aetherloom --icon (Join-Path $projectRoot "aetherloom/panel/mark.ico") --add-data "$(Join-Path $projectRoot 'aetherloom/panel/mark.ico');aetherloom/panel" --distpath $releaseRoot --workpath (Join-Path $scratchRoot 'pyinstaller') --specpath $scratchRoot --collect-all customtkinter --collect-all webview --add-data "$(Join-Path $projectRoot 'aetherloom/desktop_ui');aetherloom/desktop_ui" --exclude-module PySide6 --exclude-module PyQt6 --add-data "$assetsRoot;assets" --add-data "$licensesRoot;licenses" --add-data "$infoPath;." (Join-Path $projectRoot 'desktop.py')
+& ./.venv/Scripts/python.exe -m PyInstaller --noconfirm --windowed --onefile --name Aetherloom --icon (Join-Path $projectRoot "aetherloom/panel/mark.ico") --add-data "$(Join-Path $projectRoot 'aetherloom/panel/mark.ico');aetherloom/panel" --distpath $releaseRoot --workpath (Join-Path $scratchRoot 'pyinstaller') --specpath $scratchRoot --collect-all customtkinter --exclude-module webview --exclude-module PySide6 --exclude-module PyQt6 --add-data "$assetsRoot;assets" --add-data "$licensesRoot;licenses" --add-data "$infoPath;." (Join-Path $projectRoot 'desktop.py')
 if ($LASTEXITCODE -ne 0) { throw 'Client build failed; previous outputs and diagnostics retained' }
 Write-Output (Join-Path $releaseRoot 'Aetherloom.exe')

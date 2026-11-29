@@ -185,22 +185,35 @@ document.addEventListener("pointerdown",e=>{if(!menu.contains(e.target))accountM
 document.addEventListener("keydown",e=>{if(e.key==="Escape")accountMenu(false);});
 el("open-center").onclick=()=>{accountMenu(false);showView("profile");};
 el("personal-form").onsubmit=async e=>{e.preventDefault();try{renderProfile(await api("me/profile",{nickname:el("profile-name").value,email:el("profile-email").value,avatar:el("avatar-options").querySelector('[aria-pressed=true]').dataset.value},"PUT"));message("个人资料已保存");}catch(e){message(e.message,true);}};
-el("password-form").onsubmit=async e=>{e.preventDefault();try{await api("me/password",{current_password:el("password-current").value,password:el("password-next").value});location.reload();}catch(e){message(e.message,true);}};
+el("password-form").onsubmit=async e=>{e.preventDefault();try{await api("me/password",{current_password:el("password-current").value,password:el("password-next").value});forgetSession();location.reload();}catch(e){message(e.message,true);}};
+const sessionKey="aetherloom-panel-session:"+location.pathname;
+function forgetSession(){localStorage.removeItem(sessionKey);}
 async function enter(result,view){
+ if(result.expires_at && result.expires_at<=Date.now())throw new Error("登录已过期");
  token=result.token;role=result.role;panelAccess=(await api("panel/access")).access;
  document.querySelectorAll("[data-view]").forEach(b=>{b.hidden=(b.dataset.view==="settings"&&!panelAccess)||(b.dataset.view==="accounts"&&role==="player");});
  el("admin-option").disabled=role!=="root";
  renderProfile(await api("me"));el("actor-role").textContent=({root:"服务器所有者",admin:"服务器管理员",player:"玩家"})[role];
  el("workspace").hidden=false;el("login-section").hidden=true;showView(view);await refresh();
- clearTimeout(expireTimer);expireTimer=setTimeout(()=>location.reload(),result.expires_in*1000);
+ const expires=result.expires_at||Date.now()+result.expires_in*1000;
+ localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
+ clearTimeout(expireTimer);expireTimer=setTimeout(()=>{forgetSession();location.reload();},Math.max(0,expires-Date.now()));
 }
 el("login").onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('[type="submit"]');button.disabled=true;
  try{await enter(await api("panel/login",{username:el("username").value,password:el("password").value}),"overview");el("password").value="";}
  catch(error){message(error.message,true);}finally{button.disabled=false;}};
 const ticket=new URLSearchParams(location.hash.slice(1)).get("handoff");
-if(ticket){history.replaceState(null,"",location.pathname);api("panel/exchange",{ticket}).then(result=>enter(result,"profile")).catch(e=>message(e.message,true));}
+if(ticket){forgetSession();history.replaceState(null,"",location.pathname);api("panel/exchange",{ticket}).then(result=>enter(result,"profile")).catch(e=>message(e.message,true));}
+else {
+ try {
+  const saved=JSON.parse(localStorage.getItem(sessionKey)||"null");
+  if(saved?.token && saved.expires_at>Date.now()){
+   enter(saved,"overview").catch(()=>{token="";forgetSession();el("workspace").hidden=true;el("login-section").hidden=false;});
+  }else forgetSession();
+ }catch{forgetSession();}
+}
 api("panel/branding").then(data=>document.querySelectorAll("[data-icp]").forEach(n=>n.textContent=data.icp)).catch(()=>{});
-el("logout").addEventListener("click",async()=>{try{await api("logout",{});}catch{}finally{token="";location.reload();}});
+el("logout").addEventListener("click",async()=>{try{await api("logout",{});}catch{}finally{forgetSession();token="";location.reload();}});
 el("create-user").addEventListener("submit",async e=>{
  e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;
  try{await api("users",{username:el("new-name").value,password:el("new-password").value,role:el("new-role").value});el("new-password").value="";el("new-name").value="";await refresh();message("账号已创建，请通过安全渠道告知使用者。");}

@@ -75,6 +75,9 @@ class CloudWorld:
         report=TransferProgress(operation,self.on_progress)
         report.emit('hash',message='正在计算存档 SHA-256')
         with closed_world(world):
+            control=Path(world)/".aetherloom"
+            control.mkdir(exist_ok=True)
+            (control/"cloud-world.json").write_text(json.dumps({"room":room}),encoding="utf8")
             manifest=snapshot(world,self.cache,progress=lambda stage,done,total:report.emit(stage,done,total,0,35,message='计算存档 SHA-256'))
             sizes={piece[2]:piece[1] for entry in manifest.values() for piece in entry['pieces']}
             hashes=sorted(sizes);missing=[];base='/api/rooms/'+room
@@ -154,6 +157,9 @@ class CloudWorld:
             raise ValueError('目标目录非空且不是Minecraft世界，拒绝覆盖')
         else:
             with closed_world(world,require_level=False):materialize(world,result['manifest'],self.cache,progress=progress)
+        control=world/".aetherloom"
+        control.mkdir(exist_ok=True)
+        (control/"cloud-world.json").write_text(json.dumps({"room":room}),encoding="utf8")
         report.finish('权威存档校验与下载完成')
         return result['version']
 

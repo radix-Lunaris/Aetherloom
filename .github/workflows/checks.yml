@@ -41,7 +41,7 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:AETHERLOOM_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'aetherloom-webview-smoke'
+          $env:AETHERLOOM_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'aetherloom-native-smoke'
           python desktop.py --smoke-test
   docker:
     runs-on: ubuntu-latest
