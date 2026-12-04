@@ -92,3 +92,5 @@ systemctl daemon-reload
 systemctl enable --now aetherloom-backup-retention.timer
 ~~~
 执行 python3 scripts/prune_backups.py --root /opt/aetherloom/backups 先查看计划，加 --apply 才清理。最新保留副本校验失败、存在链接或路径异常时停止删除。备份保留工具不访问 Docker 存档卷，不清理其他项目。
+
+面板入口单元必须保留 RuntimeDirectoryPreserve=yes：Docker 绑定挂载通信目录，运行期间删除重建目录会让容器继续引用旧 inode，导致面板设置接口返回 503。修复旧安装时，先检查是否存在活动 Host；只在无活动会话时重建控制容器以刷新目录绑定，禁止为此中断游戏。
