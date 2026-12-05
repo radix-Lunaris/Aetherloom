@@ -553,7 +553,14 @@ QUICK ACTIONS|QUICK ACTIONS|クイック操作
 推荐 ·|Recommended ·|推奨 ·
 保存成功|Saved|保存しました
 语言|Language|言語
-重新登录|Sign in again|再ログイン`;
+重新登录|Sign in again|再ログイン
+确认在线启动当前世界？|Start this shared world online?|この共有ワールドをオンラインで起動しますか？
+倒计时结束后自动启动，可随时取消。|Starts automatically when the countdown ends. Cancel at any time.|カウントダウン終了後に自動で起動します。いつでもキャンセルできます。
+自动启动倒计时|Automatic launch countdown|自動起動までのカウントダウン
+正在确认 Host 名额…|Checking Host availability…|ホスト枠を確認しています…
+确认启动|Start now|今すぐ起動
+确认启动（{seconds}s）|Start now ({seconds}s)|今すぐ起動（{seconds}秒）
+请先选择共享房间|Select a shared room first.|先に共有ルームを選択してください。`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});

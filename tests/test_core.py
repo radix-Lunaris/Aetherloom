@@ -25,6 +25,54 @@ class CoreTests(unittest.TestCase):
             results = list(p.map(claim, range(16)))
         self.assertEqual(sum(x is not None for x in results), 1)
 
+    def test_launch_reservation_is_exclusive_and_cancel_preserves_world(self):
+        first = self.s.claim(self.room, "owner")
+        digest = self.s.put_blob(b"world")
+        head = self.s.commit(self.room, "owner", first["token"], first["epoch"], None,
+                             {"level.dat": {"size": 5, "pieces": [[0, 5, digest]]}})
+
+        def reserve(actor):
+            try:
+                return actor, self.s.reserve_launch(self.room, actor)["reservation"]
+            except Conflict:
+                return actor, None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            winners = [(actor, token) for actor, token in pool.map(reserve, map(str, range(8))) if token]
+        self.assertEqual(len(winners), 1)
+        actor, token = winners[0]
+        self.s.release_launch(self.room, "other", token)
+        with self.assertRaises(Conflict):
+            self.s.claim(self.room, "older-client")
+        self.s.release_launch(self.room, actor, token)
+        with self.assertRaises(Conflict):
+            self.s.claim(self.room, actor, reservation=token)
+        with self.s.connect() as c:
+            before = c.execute("SELECT head,epoch,state FROM rooms WHERE id=?", (self.room,)).fetchone()
+        self.assertEqual(tuple(before), (head, first["epoch"], "idle"))
+
+        expired = self.s.claim(self.room, "old-host")
+        self.now += 61
+        ticket = self.s.reserve_launch(self.room, "next-host")
+        self.assertTrue(ticket["recover"])
+        self.s.release_launch(self.room, "next-host", ticket["reservation"])
+        with self.s.connect() as c:
+            old = c.execute("SELECT token,epoch FROM rooms WHERE id=?", (self.room,)).fetchone()
+        self.assertEqual(tuple(old), (expired["token"], expired["epoch"]))
+        ticket = self.s.reserve_launch(self.room, "next-host")["reservation"]
+        with self.assertRaises(Conflict):
+            self.s.claim(self.room, "next-host", reservation=ticket)
+        self.now += 91
+        with self.assertRaises(Conflict):
+            self.s.claim(self.room, "next-host", True, ticket)
+        ticket = self.s.reserve_launch(self.room, "next-host")["reservation"]
+        active = self.s.claim(self.room, "next-host", True, ticket)
+        self.assertEqual(active["head"], head)
+        self.assertEqual(active["epoch"], expired["epoch"] + 1)
+        with self.s.connect() as c:
+            c.execute("UPDATE rooms SET state='ready' WHERE id=?", (self.room,))
+        self.assertEqual(self.s.reserve_launch(self.room, "player"), {"join_only": True})
+
     def test_stale_lease_and_recovery_confirmation(self):
         old = self.s.claim(self.room, "A")
         self.now += 61

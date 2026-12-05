@@ -619,6 +619,13 @@ dialog {
 dialog::backdrop { background: rgb(5 8 14 / 66%); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
 dialog[open] { animation: dialog-enter .24s ease-out; }
 @keyframes dialog-enter { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+#online-confirm { width: min(410px,calc(100vw - 36px)); padding: 24px; }
+#online-confirm h2 { font-size: 20px; }
+#online-confirm-world { margin: 12px 0 4px; font-weight: 650; overflow-wrap: anywhere; }
+#online-confirm-note { color: var(--muted); font-size: 13px; }
+#online-countdown { display: block; width: 100%; height: 5px; margin: 20px 0 16px; accent-color: var(--accent); }
+.online-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+#online-confirm-start { min-inline-size: 120px; font-variant-numeric: tabular-nums; }
 #login-form { width: min(410px, calc(100vw - 38px)); padding: 27px; }
 .dialog-brand { display: flex; align-items: center; gap: 9px; color: var(--accent); font: 8px/1.5 var(--font-mono); letter-spacing: .13em; }
 .dialog-brand > img { width: 30px; height: 30px; border-radius: 8px; }

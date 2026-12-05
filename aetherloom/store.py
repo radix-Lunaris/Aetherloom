@@ -25,6 +25,7 @@ class Authority:
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, owner TEXT, epoch INTEGER DEFAULT 0,
  head TEXT, token TEXT, host TEXT, expires REAL DEFAULT 0, state TEXT DEFAULT 'idle');
+CREATE TABLE IF NOT EXISTS launch_reservations(room TEXT PRIMARY KEY, actor TEXT, token TEXT, expires REAL);
 CREATE TABLE IF NOT EXISTS managers(room TEXT, actor TEXT, PRIMARY KEY(room,actor));
 CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, room TEXT, parent TEXT, manifest TEXT,
  candidate INTEGER, actor TEXT);
@@ -44,7 +45,34 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             c.execute("INSERT INTO rooms(id,owner) VALUES (?,?)", (room, owner))
         return room
 
-    def claim(self, room, actor, confirm_recovery=False):
+    def reserve_launch(self, room, actor):
+        """Hold the next Host slot without changing the world or interrupted lease."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            r = c.execute("SELECT head,token,expires,state FROM rooms WHERE id=?", (room,)).fetchone()
+            if not r:
+                raise KeyError(room)
+            if not r["head"]:
+                raise Conflict("此房间尚未发布权威存档")
+            now = self.clock()
+            if r["token"] and r["expires"] > now:
+                if r["state"] == "ready":
+                    return {"join_only": True}
+                raise Conflict("Host 正在准备或上传，请稍后重试")
+            reservation = c.execute("SELECT expires FROM launch_reservations WHERE room=?", (room,)).fetchone()
+            if reservation and reservation["expires"] > now:
+                raise Conflict("另一位成员正在确认启动，请稍后重试")
+            token = secrets.token_urlsafe(32)
+            c.execute("DELETE FROM launch_reservations WHERE room=?", (room,))
+            c.execute("INSERT INTO launch_reservations VALUES (?,?,?,?)", (room, actor, token, now + 90))
+            return {"reservation": token, "recover": bool(r["token"])}
+
+    def release_launch(self, room, actor, token):
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("DELETE FROM launch_reservations WHERE room=? AND actor=? AND token=?", (room, actor, token))
+
+    def claim(self, room, actor, confirm_recovery=False, reservation=None):
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
@@ -52,8 +80,15 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
                 raise KeyError(room)
             if r["token"] and r["expires"] > self.clock():
                 raise Conflict("World is occupied")
+            hold = c.execute("SELECT actor,token,expires FROM launch_reservations WHERE room=?", (room,)).fetchone()
+            active_hold = hold and hold["expires"] > self.clock()
+            if reservation and (not active_hold or hold["actor"] != actor or not secrets.compare_digest(hold["token"], reservation)):
+                raise Conflict("启动租约已失效，请重新点击在线启动")
+            if active_hold and not reservation:
+                raise Conflict("另一位成员正在确认启动，请稍后重试")
             if r["token"] and not confirm_recovery:
                 raise Conflict("Previous host lost: explicit recovery confirmation required")
+            c.execute("DELETE FROM launch_reservations WHERE room=?", (room,))
             token = secrets.token_urlsafe(32)
             epoch = r["epoch"] + 1
             c.execute("UPDATE rooms SET token=?,host=?,epoch=?,expires=?,state='preparing' WHERE id=?",

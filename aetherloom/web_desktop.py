@@ -155,6 +155,7 @@ class Desktop:
             "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
             "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout,
             "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
+            "reserve_online": self._reserve_online, "release_online": self._release_online,
             "stop": self._stop, "bind": self._bind, "select_room": self._select_room, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
             "worlds": self._worlds, "publish": self._publish, "room_admin": self._room_admin, "face": self._face, "download": self._download, "prune": self._prune,
             "recovery": self._online, "java": self._pick_java, "java_scan": self._java_scan, "java_download": self._java_download,
@@ -558,6 +559,24 @@ class Desktop:
             self._bind_room(self._room(body["room"]))
             self._save()
 
+    def _reserve_online(self, body):
+        with self.lock:
+            self._idle()
+            room = self._room(body["room"])
+            api = self._authenticated()
+        return api("/api/rooms/"+room["id"]+"/launch-reservation", {})
+
+    @staticmethod
+    def _release_reservation(api, room, reservation):
+        if reservation:
+            return api("/api/rooms/"+room+"/launch-reservation/release", {"reservation": reservation})
+
+    def _release_online(self, body):
+        room = body["room"]
+        if len(room) != 32 or any(char not in "0123456789abcdef" for char in room):
+            raise ValueError("无效的房间 ID")
+        return self._release_reservation(self._authenticated(), room, body.get("reservation"))
+
     def _online(self, body):
         api = self._authenticated()
         room = self._room(body.get("room") or self.data.get("selected_room"))
@@ -578,7 +597,8 @@ class Desktop:
             raise ValueError("房间运行目录已变更，请重新绑定")
         binding = {**bound,**active,"name":role["name"],"uuid":self.data["desktop_role"],
                    "skin_account":role.get("skin"),"game_account":"","host_presets":self.data.get("host_presets",{}),
-                   "transfer_workers":int(self.data["transfer_workers"]),"restart_from_head":bool(body.get("restart"))}
+                   "transfer_workers":int(self.data["transfer_workers"]),"restart_from_head":bool(body.get("restart")),
+                   "launch_reservation":body.get("reservation"), "join_only":bool(body.get("join_only"))}
         binding.pop("save_uuid",None)
         if body.get("inspection"):
             binding.update(name=bound["name"],uuid=game_uuid(bound["name"],bound.get("save_uuid") or bound.get("uuid")),
@@ -593,8 +613,16 @@ class Desktop:
                                    self._notify,bool(body.get("recover")),game_accounts=self.skin_accounts)
             with self.lock:
                 self.session = session
-            asyncio.run(session.run())
+            try:
+                asyncio.run(session.run())
+            finally:
+                if binding["launch_reservation"]:
+                    try:
+                        self._release_reservation(api, room["id"], binding["launch_reservation"])
+                    except (OSError, ValueError):
+                        self._note("未能立即释放启动租约，服务器将自动释放")
         self._work(run)
+        return {"started": True}
 
     def _stop(self, _body):
         if self.session:

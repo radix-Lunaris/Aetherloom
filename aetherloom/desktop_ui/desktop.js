@@ -155,19 +155,77 @@ function drawRooms(){
  }
  if(!state.rooms.length)target.append(node("p",t("暂无共享房间。可从下方发布本地世界。"),"room-meta"));
 }
+let confirmingOnline=false;
+function confirmOnlineStart(room, reservation){
+ const dialog=el("online-confirm"), start=el("online-confirm-start"), cancel=el("online-confirm-cancel");
+ const progress=el("online-countdown"), duration=progress.max, note=el("online-confirm-note");
+ el("online-confirm-world").textContent=room.name||room.id;
+ note.textContent=t("正在确认 Host 名额…");
+ start.textContent=t("确认启动");
+ start.disabled=true;
+ progress.value=0;
+ return new Promise(resolve=>{
+  let timer, finished=false;
+  function finish(accepted){
+   if(finished)return;
+   finished=true;
+   clearTimeout(timer);
+   dialog.close();
+   resolve(accepted);
+  }
+  start.onclick=()=>finish(true);
+  cancel.onclick=()=>finish(false);
+  dialog.oncancel=event=>{event.preventDefault();finish(false);};
+  dialog.showModal();
+  reservation.then(ticket=>{
+   if(finished)return;
+   if(!ticket){finish(false);return;}
+   const deadline=performance.now()+duration;
+   note.textContent=t("倒计时结束后自动启动，可随时取消。");
+   start.disabled=false;
+   function update(){
+    if(!dialog.open){finish(false);return;}
+    const remaining=Math.max(0,deadline-performance.now());
+    progress.value=remaining;
+    start.textContent=t("确认启动（{seconds}s）").replace("{seconds}",Math.ceil(remaining/1000));
+    if(remaining>0)timer=setTimeout(update,Math.min(50,remaining));
+    else finish(true);
+   }
+   update();
+  },()=>finish(false));
+ });
+}
 async function online(id){
- const room=state.rooms.find(item=>item.id===id);
- const recover=room?.state==="recovery_required";
- if(recover&&!confirm(t("上一位 Host 未完成上传。使用最近权威版本接管？")))return;
- const pending=state.pending_rooms?.includes(id);
- const needsRestart=pending&&!(room?.state==="ready");
- const restart=needsRestart&&confirm(t("本机有未提交存档。归档原始副本后，使用最新云存档重新开服？取消可在房间内选择离线恢复检查。"));
- if(needsRestart&&!restart)return;
- const binding=state.bindings[id];
- const previous=binding?.root===state.root&&binding?.version===state.version?state.bound_identity[id]?.replaceAll("-",""):null;
- const identity_confirmed=Boolean(previous&&previous!==state.role&&confirm(t("房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？")));
- if(previous&&previous!==state.role&&!identity_confirmed)return;
- await call("online",{room:id,recover,restart,identity_confirmed});
+ if(confirmingOnline)return;
+ const room=state.rooms?.find(item=>item.id===id);
+ if(!room){toast(t("请先选择共享房间"));return;}
+ const user=state.user?.name;
+ confirmingOnline=true;
+ const reservation=call("reserve_online",{room:id});
+ let launched=false;
+ try{
+  const accepted=await confirmOnlineStart(room,reservation);
+  const ticket=await reservation;
+  if(!accepted||!ticket||user!==state.user?.name)return;
+  if(ticket.recover&&!confirm(t("上一位 Host 未完成上传。使用最近权威版本接管？")))return;
+  const needsRestart=!ticket.join_only&&state.pending_rooms?.includes(id);
+  const restart=needsRestart&&confirm(t("本机有未提交存档。归档原始副本后，使用最新云存档重新开服？取消可在房间内选择离线恢复检查。"));
+  if(needsRestart&&!restart)return;
+  const binding=state.bindings[id];
+  const previous=binding?.root===state.root&&binding?.version===state.version?state.bound_identity[id]?.replaceAll("-",""):null;
+  const identity_confirmed=Boolean(previous&&previous!==state.role&&confirm(t("房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？")));
+  if(previous&&previous!==state.role&&!identity_confirmed)return;
+  launched=Boolean((await call("online",{room:id,...ticket,restart,identity_confirmed}))?.started);
+ }catch(error){
+  toast(error.message||String(error));
+ }finally{
+  try{
+   const ticket=await reservation.catch(()=>null);
+   if(!launched&&ticket?.reservation)await call("release_online",{room:id,reservation:ticket.reservation});
+  }finally{
+   confirmingOnline=false;
+  }
+ }
 }
 function bytes(n=0){const units=["B","KiB","MiB","GiB"];let i=0;while(n>=1024&&i<3){n/=1024;i++;}return n.toFixed(i?1:0)+" "+units[i];}
 function drawNetwork(){

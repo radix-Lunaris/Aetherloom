@@ -587,14 +587,6 @@ class PolishedWindow(Window):
             for widget in (card,image,words,name,caption,indicator):widget.bind("<Button-1>",choose,add="+")
         self.render_current()
 
-    def online_start(self,room=None,inspection=False):
-        selected=room or self.controller.data.get("selected_room")
-        if selected and selected not in self.controller.data.get("room_bindings",{}) and not inspection:
-            if messagebox.askyesno("绑定共享房间","将当前游戏实例绑定到选中的共享房间？",parent=self):
-                self.invoke("bind",{"room":selected},lambda _:self.show("rooms"))
-            return
-        super().online_start(room,inspection)
-
     def offline_choices(self):
         if not self.controller.versions:return [("定位游戏根目录",lambda:self.invoke("root"))]
         return [(v["id"],lambda key=v["id"]:self.invoke("version",{"version":key},lambda _:(self.signatures.pop("versions",None),self.render_current()))) for v in self.controller.versions]

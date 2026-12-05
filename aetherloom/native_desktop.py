@@ -1,9 +1,11 @@
 """Native launcher interface backed by the shared desktop controller."""
 import json
+from math import ceil
 import os
 from pathlib import Path
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog
 import customtkinter as ctk
@@ -407,15 +409,129 @@ class Window(ctk.CTk):
         if not selected:
             self.show("rooms")
             return
-        body={"room":room,"inspection":inspection}
-        if selected["state"]=="recovery_required":
-            if not messagebox.askyesno("恢复会话","使用最近已确认云版本接管？",parent=self):return
-            body.update(recover=True,restart=True)
-        previous=self.state_data.get("bound_identity",{}).get(room)
-        if previous and previous.replace("-","")!=self.state_data.get("role") and not inspection:
-            if not messagebox.askyesno("确认角色","房间旧 UUID 与当前角色不同，确认使用当前身份？",parent=self):return
-            body["identity_confirmed"]=True
-        self.invoke("recovery" if inspection else "online",body)
+        if inspection:
+            self._start_online(room, inspection)
+        else:
+            self._confirm_online_start(room, selected.get("name") or room)
+
+    def _confirm_online_start(self, room, name):
+        existing = getattr(self, "_online_confirmation", None)
+        if existing and existing.winfo_exists():
+            existing.lift()
+            return
+
+        dialog = self._online_confirmation = ctk.CTkToplevel(self)
+        dialog.withdraw()
+        dialog.title("确认在线启动")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        dialog.geometry(f"390x218+{self.winfo_rootx() + max(0, (self.winfo_width() - 390) // 2)}"
+                        f"+{self.winfo_rooty() + max(0, (self.winfo_height() - 218) // 2)}")
+        content = ctk.CTkFrame(dialog, corner_radius=14)
+        content.pack(fill="both", expand=True, padx=12, pady=12)
+        ctk.CTkLabel(content, text="确认在线启动当前世界？", anchor="w",
+                     font=ctk.CTkFont(size=18, weight="bold")).pack(fill="x", padx=16, pady=(12, 2))
+        ctk.CTkLabel(content, text=name, anchor="w", wraplength=325,
+                     font=ctk.CTkFont(size=14, weight="bold")).pack(fill="x", padx=16)
+        note = ctk.CTkLabel(content, text="正在确认 Host 名额…", anchor="w")
+        note.pack(fill="x", padx=16)
+        progress = ctk.CTkProgressBar(content, height=5)
+        progress.pack(fill="x", padx=16, pady=(12, 6))
+        controls = ctk.CTkFrame(content, fg_color="transparent")
+        controls.pack(fill="x", padx=11, pady=(0, 7))
+        user = (self.state_data.get("user") or {}).get("name")
+        timer = None
+        ticket = None
+
+        def release():
+            if ticket and ticket.get("reservation"):
+                self.invoke("release_online", {"room":room, "reservation":ticket["reservation"]})
+
+        def finish(accepted):
+            if self._online_confirmation is not dialog:
+                return
+            self._online_confirmation = None
+            if timer is not None:
+                dialog.after_cancel(timer)
+            dialog.destroy()
+            if accepted and ticket and user == (self.state_data.get("user") or {}).get("name"):
+                self._start_online(room, False, ticket, release)
+            else:
+                release()
+
+        start = self.action(controls, "确认启动", lambda: finish(True))
+        start.configure(state="disabled")
+        progress.set(0)
+        start.pack_configure(side="right")
+        cancel = self.action(controls, "取消", lambda: finish(False))
+        cancel.pack_configure(side="right")
+        if accent := getattr(self, "accent_color", None):
+            start.configure(fg_color=accent, text_color="#ffffff")
+            progress.configure(progress_color=accent)
+
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish(False))
+        dialog.bind("<Escape>", lambda _: finish(False))
+        dialog.deiconify()
+        dialog.wait_visibility()
+        dialog.grab_set()
+        cancel.focus_set()
+        def reserved(result):
+            nonlocal ticket
+            ticket = result.get("value")
+            if self._online_confirmation is not dialog:
+                release()
+                return
+            if result.get("error"):
+                finish(False)
+                messagebox.showerror("操作未完成",result["error"],parent=self)
+                return
+            note.configure(text="倒计时结束后自动启动，可随时取消。")
+            start.configure(state="normal")
+            deadline = time.monotonic() + 5
+
+            def update():
+                nonlocal timer
+                timer = None
+                remaining = max(0, deadline - time.monotonic())
+                if remaining == 0:
+                    finish(True)
+                    return
+                progress.set(remaining / 5)
+                start.configure(text=f"确认启动（{ceil(remaining)}s）")
+                timer = dialog.after(50, update)
+
+            update()
+
+        self.call(lambda: self.controller.invoke("reserve_online", {"room":room}), reserved)
+
+    def _start_online(self, room, inspection, ticket=None, release=lambda: None):
+        body = {"room":room, "inspection":inspection, **(ticket or {})}
+        if inspection:
+            self.invoke("recovery", body)
+            return
+        if body.get("recover") and not messagebox.askyesno(
+                "恢复会话", "使用最近已确认云版本接管？", parent=self):
+            release()
+            return
+        if not body.get("join_only") and room in self.state_data.get("pending_rooms", ()):
+            if not messagebox.askyesno("归档本地存档",
+                    "本机有未提交的存档。是否归档本地副本并使用云存档重新开服？", parent=self):
+                release()
+                return
+            body["restart"] = True
+        previous = self.state_data.get("bound_identity", {}).get(room)
+        if previous and previous.replace("-", "") != self.state_data.get("role"):
+            if not messagebox.askyesno("确认角色", "房间旧 UUID 与当前角色不同，确认使用当前身份？", parent=self):
+                release()
+                return
+            body["identity_confirmed"] = True
+
+        def started(result):
+            if result.get("error"):
+                release()
+                messagebox.showerror("操作未完成", result["error"], parent=self)
+
+        self.call(lambda: self.controller.invoke("online", body), started)
 
     @staticmethod
     def clear(parent):

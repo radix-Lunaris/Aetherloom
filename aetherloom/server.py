@@ -35,6 +35,12 @@ class UserInput(Login):
 
 class Claim(BaseModel):
     confirm_recovery: bool = False
+    reservation: str | None = Field(default=None, max_length=128)
+
+
+class LaunchReservation(BaseModel):
+    reservation: str = Field(min_length=1, max_length=128)
+
 
 class Lease(BaseModel):
     token: str
@@ -472,7 +478,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if room_role(c,room,user,r) not in ('server','owner','admin'):raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('房间正在托管，需先正常保存退出')
             # Immutable versions/blobs remain available to server backup/recovery.
-            for table,column in (('members','room'),('managers','room'),('room_settings','room'),('rooms','id')):
+            for table,column in (('members','room'),('managers','room'),('room_settings','room'),('launch_reservations','room'),('rooms','id')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?',(room,))
             audit(c,user['name'],'delete_room',room,{'head':r['head'],'state':r['state'],'epoch':r['epoch']})
         return {'ok':True}
@@ -541,10 +547,22 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         if not isinstance(device,str) or not re.fullmatch('[a-f0-9]{32}',device) or type(active)!=bool:raise HTTPException(400,'Invalid presence heartbeat')
         return {'online':presence.heartbeat(user['name'],device,room,active),'ttl':presence.ttl}
 
+    @app.post("/api/rooms/{room}/launch-reservation")
+    def reserve_launch(room:str,user=Depends(participant)):
+        try:
+            return store.reserve_launch(room,user["name"])
+        except KeyError:
+            raise HTTPException(404, "房间不存在")
+
+    @app.post("/api/rooms/{room}/launch-reservation/release")
+    def release_launch(room:str,body:LaunchReservation,user=Depends(authenticate)):
+        store.release_launch(room,user["name"],body.reservation)
+        return {"ok":True}
+
     @app.post("/api/rooms/{room}/claim")
     def claim(room:str,body:Claim,user=Depends(participant)):
         try:
-            return store.claim(room,user["name"],body.confirm_recovery)
+            return store.claim(room,user["name"],body.confirm_recovery,body.reservation)
         except KeyError:
             raise HTTPException(404,"实例不存在")
 

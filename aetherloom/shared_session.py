@@ -293,6 +293,8 @@ class SharedSession:
                     await asyncio.sleep(.5)
                 self.state('complete',message='Player已退出，不上传共同世界')
                 return
+            if self.binding.get("join_only"):
+                raise ValueError("原 Host 已离开，请重新点击在线启动")
             presets=self.binding.get("host_presets",{})
             host_limits=validate_host_settings(presets)
             if self.game_auth and presets.get("official_auth"):
@@ -307,7 +309,10 @@ class SharedSession:
             if self.stop:raise ValueError("已取消在线启动")
             self.notify('status','正在申请唯一 Host 租约')
             self.state('claiming',role='Host候选',message='正在原子申请唯一Host租约')
-            lease=await asyncio.to_thread(self.api,base+'/claim',{'confirm_recovery':self.confirm_recovery})
+            claim = {'confirm_recovery': self.confirm_recovery}
+            if reservation := self.binding.get('launch_reservation'):
+                claim['reservation'] = reservation
+            lease=await asyncio.to_thread(self.api,base+'/claim',claim)
             self.state('syncing',role='Host',epoch=lease['epoch'],message='租约已取得，正在同步权威世界')
             self.guard=LeaseGuard(self.api,self.room,lease)
             credentials=self.guard.lease
