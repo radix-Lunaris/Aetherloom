@@ -105,9 +105,10 @@ class SharedSession:
             if kwargs.get('quick_play'):
                 from .launcher import manifest, supports_quick_play
                 environment = describe(b['root'], b['version'])
-                # Use the normal title-screen flow before starting a modded 1.21.1 world.
-                modded_1211=environment["minecraft"]=="1.21.1" and environment["loader"] in ("forge","neoforge")
-                if modded_1211 or not supports_quick_play(manifest(Path(b['root']), b['version'])):
+                # Open modded saves after the title screen is ready. Quick Play can
+                # enter Forge's world flow while a large pack still reloads resources.
+                modded = environment["loader"] != "vanilla"
+                if modded or not supports_quick_play(manifest(Path(b['root']), b['version'])):
                     kwargs.pop('quick_play')
                     open_world = True
             kwargs.update(agent_jar=assets()/'aetherloom-agent.jar',agent_config=agent_config(self.bridge, open_world=open_world, host_presets=b.get("host_presets")))
@@ -399,9 +400,7 @@ class SharedSession:
                     while self.process and self.process.poll() is None and not self.bridge.saved.is_set() and time.monotonic()<deadline:
                         await asyncio.sleep(.25)
                     if self.process and self.process.poll() is None and not self.bridge.saved.is_set():
-                        self.process.terminate()
-                        try:await asyncio.to_thread(self.process.wait,5)
-                        except subprocess.TimeoutExpired:pass
+                        self.notify('status','游戏尚未退出。请在游戏内关闭世界，本地进度已保留。')
                 if not promoted and (self.process is None or self.process.poll() is not None):
                     try:
                         await asyncio.to_thread(self.api,base+'/cancel',credentials)

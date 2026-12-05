@@ -9,12 +9,12 @@ def nat_values(profile):
     symmetric={'sym_easy_inc':'递增·可预测','sym_easy_dec':'递减·可预测','sym_hard':'随机·难'}
     if sub in symmetric:text='NAT4 对称型（'+symmetric[sub]+'）'
     elif sub=='cone':
-        text='NAT1/2（完全锥形或地址受限锥形·P2P 轻松）' if grade in ('eif','adf') else 'NAT3 端口受限锥形' if grade=='apdf' else '锥形（过滤未测，NAT1/2/3 待定）'
+        text='NAT1/2 · 完全锥形 / 地址受限锥形' if grade in ('eif','adf') else 'NAT3 · 端口受限锥形' if grade=='apdf' else '锥形（过滤未测，NAT1/2/3 待定）'
     else:text='未知（映射未测出）'
     detail=f'独立诊断套接字 · 已响应 {profile.responded_servers}/{profile.asked} 个已探测端点（候选 {profile.pool_size}）'
     samples=getattr(profile,'mapped_ports',[])
     if samples:detail+=' · 映射端口 '+','.join(map(str,samples[:8]))+' · 步长 '+str(getattr(profile,'step',0))
-    return {'nat':text,'inbound':stun.NAT_FILTER_LABEL.get(grade,'入站未测'),
+    return {'nat':text,'inbound':('入站端口不受限（单 IPv4 无法区分全锥与地址受限）' if filtering=='adf_or_eif' else stun.NAT_FILTER_LABEL.get(filtering,'入站未测')),
             'public':':'.join(map(str,profile.public)) if profile.public else '未测出',
             'detail':detail,
             'subtype':sub,'filtering':filtering}

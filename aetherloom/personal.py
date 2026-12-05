@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS panel_handoffs(ticket TEXT PRIMARY KEY, source TEXT, 
 def personal(store, user):
     with store.connect() as c:
         row = c.execute("SELECT nickname,email,avatar FROM personal_profiles WHERE actor=?", (user["name"],)).fetchone()
-    return {**user, **(dict(row) if row else dict(nickname="", email="", avatar="initial"))}
+    return {"name":user["name"], "role":user["role"], **(dict(row) if row else dict(nickname="", email="", avatar="initial"))}
 
 
 def install(app, store, authenticated, panel):
@@ -113,6 +113,6 @@ def install(app, store, authenticated, panel):
             if not row:
                 raise HTTPException(401, "免密入口已过期，请从客户端重新打开")
             c.execute("DELETE FROM panel_handoffs WHERE ticket=?", (digest(body.ticket),))
-            token = secrets.token_urlsafe(32)
+            token = "panel." + secrets.token_urlsafe(32)
             c.execute("INSERT INTO sessions VALUES (?,?,?)", (digest(token), row["name"], time.time()+ttl))
         return {"token": token, "username": row["name"], "role": row["role"], "expires_in": ttl}

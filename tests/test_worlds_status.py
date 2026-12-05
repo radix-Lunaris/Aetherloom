@@ -70,7 +70,7 @@ class StatusAndCompatibilityTests(unittest.TestCase):
 
     def test_craftlink_nat_filter_semantics_without_guessing(self):
         cases=[(NatSub.CONE,Filter.EIF,'NAT1/2','入站宽松'),
-               (NatSub.CONE,Filter.ADF_OR_EIF,'NAT1/2','入站中等'),
+               (NatSub.CONE,Filter.ADF_OR_EIF,'NAT1/2','入站端口不受限（单 IPv4 无法区分全锥与地址受限）'),
                (NatSub.CONE,Filter.APDF,'NAT3','入站严格'),
                (NatSub.CONE,Filter.UNKNOWN,'过滤未测','入站未测'),
                (NatSub.HARD,Filter.UNKNOWN,'NAT4','入站未测'),

@@ -98,7 +98,7 @@
               <div><span class="section-kicker">LAUNCH CONTROL</span><h2>准备下一次冒险</h2></div>
               <div class="run-status"><span class="status-light" aria-hidden="true"></span><output id="status" aria-live="polite">准备就绪</output></div>
             </div>
-            <progress id="progress" hidden max="100" aria-label="启动或同步进度"></progress>
+
 
             <div class="launch-grid">
               <section class="launch-mode local-mode" aria-labelledby="offline-title">
@@ -216,12 +216,16 @@
             <div class="form-grid">
               <label>界面主题<select name="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select></label>
               <label>版本隔离<select name="isolation"><option value="auto">自动</option><option value="on">开启</option><option value="off">关闭</option></select></label>
-              <label class="field-span memory-field"><span>最大内存 <output id="memory-value"></output></span><input name="memory" type="range" min="512" step="256"></label>
+              <label class="field-span memory-field"><span>最大内存 <output id="memory-value"></output></span><input id="memory-slider" type="range" min="512" step="1"></label>
+              <label>手动输入内存（MiB）<input name="memory" type="number" min="512" step="1" required></label>
+              <div id="memory-presets" class="bar memory-presets"><button type="button" data-memory="4096">4 GiB</button><button type="button" data-memory="8192">8 GiB</button><button type="button" data-memory="12288">12 GiB</button><button type="button" data-memory="16384">16 GiB</button></div>
               <label class="field-span">运行目录<input name="run" placeholder="自动使用实例隔离目录或游戏根目录"></label>
-              <label>实例图标<select name="icon"><option value="grass">草地</option><option value="ore">矿石</option><option value="pumpkin">南瓜</option></select></label>
-              <label>Java 选择<select name="java_mode"><option value="auto">自动发现</option><option value="manual">指定 Java</option></select></label>
+              <div><label>实例图标</label><input name="icon" type="hidden"><button id="choose-icon" type="button">选择图标</button></div>
+              <label>主题强调色<input name="accent" type="color" value="#6252bd"></label>
+              <label>背景图可见度 <output id="background-value"></output><input name="background_opacity" type="range" min="0" max="100" step="1"></label>
+              <label>Java 选择<select name="java_mode"><option value="auto">自动使用推荐 Java</option><option value="manual">手动指定 Java</option></select></label>
             </div>
-            <div class="bar java-bar"><button type="button" data-action="java">选择 Java</button><button type="button" data-action="java_download">下载推荐 Java</button><span id="java-path"></span></div>
+            <div class="bar java-bar"><select id="java-options" aria-label="已发现的 Java"><option value="">扫描已安装的 Java</option></select><button type="button" id="scan-java">扫描 Java</button><button type="button" data-action="java">选择 Java</button><button type="button" data-action="java_download">下载推荐 Java</button><span id="java-path"></span></div>
           </section>
 
           <section class="form-section">
@@ -256,10 +260,10 @@
               <label>难度<select name="difficulty"><option value="">沿用世界</option><option>和平</option><option>简单</option><option>普通</option><option>困难</option></select></label>
               <label>时间<select name="time"><option value="">沿用世界</option><option>白天</option><option>正午</option><option>夜晚</option><option>午夜</option></select></label>
               <label>天气<select name="weather"><option value="">沿用世界</option><option>晴天</option><option>下雨</option><option>雷暴</option></select></label>
-              <label>玩家上限<input name="players" min="2" max="100" type="number"></label>
-              <label>区块视距<input name="view_distance" min="2" max="32" type="number"></label>
-              <label>模拟距离<input name="simulation_distance" min="5" max="32" type="number"></label>
-              <label>世界边界直径<input name="world_border" min="1" max="59999968" type="number"></label>
+              <label>玩家上限<input name="players" placeholder="留空：沿用游戏上限" min="2" max="100" type="number"></label>
+              <label>区块视距<input name="view_distance" placeholder="留空：沿用游戏视距" min="2" max="32" type="number"></label>
+              <label>模拟距离<input name="simulation_distance" placeholder="留空：沿用游戏模拟距离" min="5" max="32" type="number"></label>
+              <label>世界边界直径<input name="world_border" placeholder="留空：沿用世界边界" min="1" max="59999968" type="number"></label>
               <label class="field-span">游戏规则<input name="game_rules" placeholder="keepInventory=true;doFireTick=false"></label>
               <label class="field-span">允许列表<input name="allowlist" placeholder="多个账号用逗号分隔"></label>
             </div>
@@ -270,6 +274,9 @@
     </main>
   </div>
 
+  <section id="task-progress" hidden aria-label="任务进度"><div><span id="task-status"></span><output id="task-percent"></output></div><progress id="progress" max="100" aria-label="启动或同步进度"></progress></section>
+  <dialog id="instance-icons"><h2>选择实例图标</h2><div id="icon-grid" class="icon-grid"></div><form method="dialog"><button>关闭</button></form></dialog>
+  <dialog id="room-members"><h2 id="member-title">房间成员</h2><div id="member-list"></div><form method="dialog"><button>关闭</button></form></dialog>
   <dialog id="login">
     <form id="login-form">
       <div class="dialog-brand"><img src="mark.png" alt=""><span>AETHERLOOM ACCOUNT</span></div>

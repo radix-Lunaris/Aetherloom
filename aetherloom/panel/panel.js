@@ -68,7 +68,7 @@ function accountDialog(item){
  dialog('管理账号 · '+item.name,fields,body=>{if(!body.password)delete body.password;return api('users/'+encodeURIComponent(item.name),body,'PATCH');});
 }
 async function roomDialog(item){try{
- const canTransfer=role==='root'||item.owner===personalInfo.name;
+ const canTransfer=['root','admin'].includes(role)||item.owner===personalInfo.name;
  const options=canTransfer?await api('rooms/'+item.id+'/account-options'):[];
  const fields=[
  {key:'name',label:'房间名称',value:item.name,required:true},
@@ -76,9 +76,10 @@ async function roomDialog(item){try{
  {key:'mode',label:'连接策略',value:item.mode||'AUTO',options:['AUTO','RELAY','DIRECT']}];
  if(canTransfer)fields.push({key:'owner',label:'所有者账号',value:item.owner,options:options.map(account=>account.name),required:true});
  dialog('管理共享房间',fields,body=>api('rooms/'+item.id,body,'PATCH'));}catch(e){message(e.message,true);}}
-function personRow(name, current, choices, update){
+function personRow(name, current, choices, update, profile){
  const row=element("div","person-row"),avatar=element("span","avatar",Array.from(name)[0].toUpperCase());
- row.append(avatar,element("strong","",name));
+ showAvatar(avatar,profile?.avatar,profile?.nickname||name);
+ row.append(avatar,element("strong","",profile?.nickname||name));
  if(!choices){row.append(element("span","chip",current));return row;}
  const select=element("select");select.setAttribute("aria-label",name+" 权限");for(const [value,label] of choices)select.add(new Option(label,value));
  select.value=current;row.append(select);
@@ -87,14 +88,14 @@ function personRow(name, current, choices, update){
 async function membersDialog(item){
  try{
  const base="rooms/"+encodeURIComponent(item.id);
- const canEdit=role==="root"||item.owner===personalInfo.name;
+ const canEdit=["root","admin"].includes(role)||item.owner===personalInfo.name;
  const [members,options]=await Promise.all([api(base+"/members"),canEdit?api(base+"/account-options"):Promise.resolve([])]);
  const roles=new Map(members.map(m=>[m.actor,m.role]));roles.set(item.owner,"owner");
  const d=element("dialog"),title=element("h2","",item.name+" · 成员"),hint=element("p","muted",canEdit?"在玩家所在行选择成员、管理员或移除，然后保存。":"当前房间的成员和权限。");
  d.append(title,hint);for(const name of new Set([...roles.keys(),...options.map(x=>x.name)])){
  const current=roles.get(name)||"remove";
  d.append(personRow(name,name===item.owner?"所有者":current,canEdit&&name!==item.owner?[["member","成员"],["admin","实例管理员"],["remove","非成员"]]:null,
-  value=>api(base+"/members",{username:name,role:value})));
+  value=>api(base+"/members",{username:name,role:value}),members.find(m=>m.actor===name)));
  }const close=element("button","secondary","关闭");close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }catch(error){message(error.message,true);}
 }
@@ -180,7 +181,16 @@ function renderProfile(info){
 }
 function accountMenu(open){document.querySelector(".account-pop").hidden=!open;el("account-toggle").setAttribute("aria-expanded",String(open));}
 const menu=document.querySelector(".account-menu");
-menu.onpointerenter=e=>{if(e.pointerType==="mouse")accountMenu(true);};menu.onpointerleave=()=>accountMenu(false);
+let accountClose;
+menu.onpointerenter = event => {
+ if (event.pointerType !== "mouse") return;
+ clearTimeout(accountClose);
+ accountMenu(true);
+};
+menu.onpointerleave = () => {
+ clearTimeout(accountClose);
+ accountClose = setTimeout(() => { if (!menu.matches(":hover, :focus-within")) accountMenu(false); }, 250);
+};
 el("account-toggle").onclick=()=>accountMenu(true);
 document.addEventListener("pointerdown",e=>{if(!menu.contains(e.target))accountMenu(false);});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")accountMenu(false);});

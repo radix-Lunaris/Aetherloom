@@ -202,11 +202,14 @@ class OfflineSkinProfile:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from urllib.parse import urlsplit
         expected = "/sessionserver/session/minecraft/profile/" + uuid.UUID(identity).hex
-        value, signature = signed.split(".", 1)
+        properties = []
+        if signed:
+            value, signature = signed.split(".", 1)
+            properties.append({"name":"textures", "value":value, "signature":signature})
         response = json.dumps({
             "id": uuid.UUID(identity).hex,
             "name": name,
-            "properties": [{"name": "textures", "value": value, "signature": signature}],
+            "properties": properties,
         }).encode()
         document = json.dumps(metadata).encode()
 

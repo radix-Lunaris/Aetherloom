@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                             (hashed,time.time())).fetchone()
         if not row:
             raise HTTPException(401,"请先登录 Aetherloom")
-        return dict(row)
+        return {**dict(row), "panel_session": token.startswith("panel.")}
 
     if os.environ.get("AETHERLOOM_PANEL")=="1":
         from . import panel_settings
@@ -141,14 +141,24 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     personal.install(app, store, authenticate, os.environ.get('AETHERLOOM_PANEL') == '1')
 
+    def room_role(c, room, user, row=None):
+        row = row or c.execute("SELECT owner FROM rooms WHERE id=?", (room,)).fetchone()
+        if not row:
+            raise HTTPException(404, "房间不存在")
+        if user["role"] == "root" or user["role"] == "admin" and user.get("panel_session"):
+            return "server"
+        if row["owner"] == user["name"]:
+            return "owner"
+        if c.execute("SELECT 1 FROM managers WHERE room=? AND actor=?", (room,user["name"])).fetchone():
+            return "admin"
+        if c.execute("SELECT 1 FROM members WHERE room=? AND actor=?", (room,user["name"])).fetchone():
+            return "member"
+        return None
+
     def manager(room, user):
         with store.connect() as c:
-            r=c.execute("SELECT * FROM rooms WHERE id=?",(room,)).fetchone()
-            m=c.execute("SELECT 1 FROM managers WHERE room=? AND actor=?",(room,user["name"])).fetchone()
-        if not r:
-            raise HTTPException(404,"实例不存在")
-        if user["role"] != "root" and r["owner"] != user["name"] and not m:
-            raise HTTPException(403,"需要实例管理权限")
+            if room_role(c, room, user) not in ("server", "owner", "admin"):
+                raise HTTPException(403, "需要实例管理权限")
 
     def participant(room:str,user=Depends(authenticate)):
         with store.connect() as c:
@@ -247,7 +257,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             raise HTTPException(401,"账号或密码错误")
         with attempts_lock:attempts.pop(key,None)
         ttl = (panel_settings.agent("read")["current"].get("session_seconds",300) if panel else 30*86400 if body.remember else 43200)
-        token=secrets.token_urlsafe(32)
+        token=("panel." if panel else "")+secrets.token_urlsafe(32)
         with store.connect() as c:
             c.execute("INSERT INTO sessions VALUES (?,?,?)",
                 (hashlib.sha256(token.encode()).hexdigest(),row["name"],time.time()+ttl))
@@ -306,7 +316,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/me')
     def get_self(user=Depends(authenticate)):
-        return personal.personal(store,user)
+        return personal.personal(store,{k:user[k] for k in ("name","role")})
 
     @app.get('/api/audit')
     def get_audit(user=Depends(authenticate)):
@@ -326,7 +336,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     def rooms(user=Depends(authenticate)):
         with store.connect() as c:
             rows=c.execute("SELECT r.id,r.owner,r.epoch,r.head,r.host,r.expires,r.state,COALESCE(s.name,r.id) AS name,s.environment,s.world,s.mode FROM rooms r LEFT JOIN room_settings s ON s.room=r.id").fetchall()
-            managed={r['room'] for r in c.execute('SELECT room FROM managers WHERE actor=?',(user['name'],)).fetchall()}
+            roles={row['id']:room_role(c,row['id'],user,row) for row in rows}
         result=[dict(r) for r in rows]
         now=time.time()
         occupied = relay.occupied_rooms(now)
@@ -334,7 +344,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if room.get("host") and room["expires"]<=now:
                 room["state"]="recovery_required"
             room['playing'] = room['state'] == 'ready' and (room['id'], room['epoch']) in occupied
-            room['can_manage'] = user['role']=='root' or room['owner']==user['name'] or room['id'] in managed
+            room['membership_role'] = roles[room['id']]
+            room['can_manage'] = roles[room['id']] in ('server','owner','admin')
         return result
 
     @app.get('/api/rooms/{room}/membership')
@@ -347,8 +358,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         with store.connect() as c:
             r=c.execute('SELECT owner FROM rooms WHERE id=?',(room,)).fetchone()
             if not r:raise HTTPException(404,'房间不存在')
-            if user['role']!='root' and user['name']!=r['owner']:
-                raise HTTPException(403,'仅Owner或root可选择账号管理成员与所有权')
+            if room_role(c,room,user,r) not in ('server','owner'):
+                raise HTTPException(403,'需要房主或服务器管理权限')
             return [dict(row) for row in c.execute('SELECT a.name FROM accounts a LEFT JOIN account_settings s ON s.name=a.name WHERE COALESCE(s.disabled,0)=0 ORDER BY a.name').fetchall()]
 
     @app.post('/api/connections/{sid}/report')
@@ -393,11 +404,11 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/rooms/{room}/diagnostics')
     async def connection_diagnostics(room:str,user=Depends(authenticate)):
-        participant(room,user)
         with store.connect() as c:
             r=c.execute('SELECT owner,epoch,host,expires,state FROM rooms WHERE id=?',(room,)).fetchone()
-            delegated=c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,user['name'])).fetchone()
-        can_manage=user['role']=='root' or r['owner']==user['name'] or bool(delegated)
+            authority=room_role(c,room,user,r)
+        if not authority:raise HTTPException(403,'请先加入此共享房间')
+        can_manage=authority in ('server','owner','admin')
         # Server can observe relay attachments, not whether clients use P2P.
         return {'room':room,'host':r['host'],'epoch':r['epoch'],'state':r['state'],'can_manage':can_manage,
                 'streams':[{'id':p.sid,'player':p.player,'channel':p.channel,'mode':p.mode,
@@ -426,7 +437,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
             if not r:raise HTTPException(404,'房间不存在')
-            if user['role']!='root' and r['owner']!=user['name'] and not c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,user['name'])).fetchone():raise HTTPException(403,'实例管理权限已变化')
+            if room_role(c,room,user,r) not in ('server','owner','admin'):raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('请先正常保存并结束托管')
             settings=c.execute('SELECT * FROM room_settings WHERE room=?',(room,)).fetchone()
             if not settings:c.execute('INSERT INTO room_settings(room,name) VALUES (?,?)',(room,room))
@@ -434,9 +445,13 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 if not isinstance(value,str) or not value or len(value)>200:raise ValueError('房间属性无效')
                 if key=='mode' and value not in ('AUTO','RELAY','DIRECT'):raise ValueError('未知连接策略')
                 if key=='owner':
-                    if user['role']!='root' and r['owner']!=user['name']:raise HTTPException(403,'仅Owner或root可转移所有权')
+                    if room_role(c,room,user,r) not in ('server','owner'):raise HTTPException(403,'需要房主或服务器管理权限')
+                    if not user.get('panel_session') and user['role']!='root' and not c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,value)).fetchone():raise HTTPException(403,'只能转让给房间内成员')
                     if not c.execute('SELECT 1 FROM accounts WHERE name=?',(value,)).fetchone():raise ValueError('新所有者账号不存在')
                     c.execute('UPDATE rooms SET owner=? WHERE id=?',(value,room))
+                    c.execute('DELETE FROM managers WHERE room=? AND actor=?',(room,value))
+                    if not c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,r['owner'])).fetchone():
+                        c.execute('INSERT INTO members VALUES (?,?)',(room,r['owner']))
                     if not c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,value)).fetchone():
                         c.execute('INSERT INTO members VALUES (?,?)',(room,value))
                 else:c.execute(f'UPDATE room_settings SET {key}=? WHERE room=?',(value,room))
@@ -450,7 +465,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
             if not r:raise HTTPException(404,'房间不存在')
-            if user['role']!='root' and r['owner']!=user['name'] and not c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,user['name'])).fetchone():raise HTTPException(403,'实例管理权限已变化')
+            if room_role(c,room,user,r) not in ('server','owner','admin'):raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('房间正在托管，需先正常保存退出')
             # Immutable versions/blobs remain available to server backup/recovery.
             for table,column in (('members','room'),('managers','room'),('room_settings','room'),('rooms','id')):
@@ -470,23 +485,48 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     @app.get('/api/rooms/{room}/members')
     def room_members(room:str,user=Depends(authenticate)):
         with store.connect() as c:
-            return [dict(r) for r in c.execute('SELECT m.actor,CASE WHEN r.owner=m.actor THEN \'owner\' WHEN a.actor IS NOT NULL THEN \'admin\' ELSE \'member\' END AS role FROM members m JOIN rooms r ON r.id=m.room LEFT JOIN managers a ON a.room=m.room AND a.actor=m.actor WHERE m.room=?',(room,)).fetchall()]
+            row=c.execute("SELECT owner FROM rooms WHERE id=?",(room,)).fetchone()
+            role=room_role(c,room,user,row)
+            if not role:
+                raise HTTPException(403,"请先加入此共享房间")
+            people=c.execute("""SELECT m.actor, CASE WHEN a.actor IS NULL THEN 'member' ELSE 'admin' END AS role,
+                p.nickname,p.avatar FROM members m LEFT JOIN managers a ON a.room=m.room AND a.actor=m.actor
+                LEFT JOIN personal_profiles p ON p.actor=m.actor WHERE m.room=? ORDER BY m.actor""",(room,)).fetchall()
+            result={person["actor"]:dict(person) for person in people}
+            owner=row["owner"]
+            if owner not in result:
+                profile=c.execute("SELECT nickname,avatar FROM personal_profiles WHERE actor=?",(owner,)).fetchone()
+                result[owner]={"actor":owner, **(dict(profile) if profile else {})}
+            result[owner]["role"]="owner"
+            return list(result.values())
 
     @app.post('/api/rooms/{room}/members')
     def set_member(room:str,body:MemberInput,user=Depends(authenticate)):
-        manager(room,user)
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
-            if r['owner']!=user['name'] and user['role']!='root':raise HTTPException(403,'仅Owner或root可管理成员权限')
-            if body.username==r['owner']:raise ValueError('不能修改Owner的成员权限')
-            if not c.execute('SELECT 1 FROM accounts WHERE name=?',(body.username,)).fetchone():raise ValueError('账号不存在')
-            if body.role not in ('member','admin','remove'):raise ValueError('无效的实例权限')
-            if r['host']==body.username and r['expires']>time.time():raise Conflict('请先结束该成员的托管')
+            role=room_role(c,room,user,r)
+            if body.role not in ('member','admin','remove'):
+                raise ValueError('无效的实例权限')
+            if body.username==r['owner']:
+                raise HTTPException(403,'房主不能退出或被移出，请先转让房间')
+            target=c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,body.username)).fetchone()
+            target_admin=c.execute('SELECT 1 FROM managers WHERE room=? AND actor=?',(room,body.username)).fetchone()
+            permitted=role in ('server','owner') or body.role=='remove' and target and (
+                user['name']==body.username or role=='admin' and not target_admin
+            )
+            if not permitted:
+                raise HTTPException(403,'无权修改该成员')
+            if r['host']==body.username and r['expires']>time.time():
+                raise Conflict('请先结束该成员的托管')
+            if not c.execute('SELECT 1 FROM accounts WHERE name=?',(body.username,)).fetchone():
+                raise ValueError('账号不存在')
             c.execute('DELETE FROM managers WHERE room=? AND actor=?',(room,body.username))
             c.execute('DELETE FROM members WHERE room=? AND actor=?',(room,body.username))
-            if body.role!='remove':c.execute('INSERT INTO members VALUES (?,?)',(room,body.username))
-            if body.role=='admin':c.execute('INSERT INTO managers VALUES (?,?)',(room,body.username))
+            if body.role!='remove':
+                c.execute('INSERT INTO members VALUES (?,?)',(room,body.username))
+            if body.role=='admin':
+                c.execute('INSERT INTO managers VALUES (?,?)',(room,body.username))
             audit(c,user['name'],'member_role',room,body.model_dump())
         return {'ok':True}
 

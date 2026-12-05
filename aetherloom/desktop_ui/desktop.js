@@ -29,17 +29,70 @@ function show(pageId){
  if(page==="instance")files();
  if(page==="accounts")for(const [id,role] of Object.entries(state.roles||{}))if(role.skin&&!state.faces[role.skin])call("face",{id});
  if(page==="rooms")refreshRooms();
+ if(page==="settings")el("scan-java").click();
 }
 function refreshRooms(){
  if(refreshing||!state.user)return;
  refreshing=true;
  call("refresh").finally(()=>refreshing=false);
 }
+const icons = {grass:"草方块",ore:"矿石",pumpkin:"南瓜",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",
+ forge:"Forge 铁砧",neoforge:"NeoForge 狐狸",fabric:"Fabric",quilt:"Quilt"};
+function iconImage(key){
+ const image=node("img");image.alt="";image.width=32;image.height=32;
+ image.src=["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"avatar-"+key+".png";
+ return image;
+}
+function instanceIcon(version,override){
+ const key=override||version?.loader;
+ return Object.hasOwn(icons,key)?key:"grass";
+}
+function selectable(row,selected,select){
+ row.classList.add("selectable-row");row.classList.toggle("selected",selected);
+ row.tabIndex=0;row.setAttribute("aria-current",String(selected));
+ row.onclick=event=>{if(!event.target.closest("button,a,input,select"))select();};
+ row.onkeydown=event=>{if(event.target===row&&(event.key==="Enter"||event.key===" ")){event.preventDefault();select();}};
+}
+const roleNames={owner:"房主",admin:"实例管理员",member:"成员",server:"服务器管理"};
+async function memberDialog(room){
+ const people=await call("room_admin",{room:room.id,action:"members"});
+ if(!people)return;
+ el("member-title").textContent=(room.name||room.id)+" · 房间成员";
+ const list=el("member-list");list.replaceChildren();
+ const role=room.membership_role;
+ const manager=role==="owner"||role==="server";
+ for(const person of people){
+  const row=node("div",null,"row");
+  const avatar=node("span",(person.nickname||person.actor)[0].toUpperCase(),"account-face");
+  if(["grass","bee","fox","slime","ore","pumpkin"].includes(person.avatar))avatar.replaceChildren(iconImage(person.avatar));
+  row.append(avatar,node("strong",person.nickname||person.actor),node("span",roleNames[person.role]||person.role,"chip"));
+  const self=person.actor===state.user.name;
+  async function change(next){
+   const result=await call("room_admin",{room:room.id,action:"member",username:person.actor,role:next});
+   if(result){refreshRooms();if(self&&next==="remove")el("room-members").close();else await memberDialog(room);}
+  }
+  if(manager&&person.role!=="owner"){
+   const select=node("select");options(select,[["member","成员"],["admin","实例管理员"]],person.role);
+   select.setAttribute("aria-label",person.actor+"权限组");select.onchange=()=>change(select.value);row.append(select);
+   row.append(button("转让房主",async()=>{
+    if(confirm("转让房主给 "+person.actor+"？")&&await call("room_admin",{room:room.id,action:"transfer",username:person.actor})){
+     el("room-members").close();refreshRooms();
+    }
+   }));
+  }
+  if(person.role!=="owner"&&(self||manager||(role==="admin"&&person.role==="member"))){
+   row.append(button(self?"退出房间":"移出房间",()=>{if(confirm((self?"退出房间":"移出 "+person.actor)+"？"))change("remove");}));
+  }
+  list.append(row);
+ }
+ if(!el("room-members").open)el("room-members").showModal();
+}
 function drawRoles(){
  const container=el("roles");container.replaceChildren();
  for(const [id,role] of Object.entries(state.roles)){
   const row=node("div",null,"row"),face=node("span",role.name.slice(0,1).toUpperCase(),"account-face");
   const image=node("img");image.alt="";image.src=state.faces[role.skin]||"avatar-grass.png";face.replaceChildren(image);
+  selectable(row,id===state.role,()=>call("role",{mode:"select",id}));
   row.append(face,node("strong",role.name+(id===state.role?" · 当前角色":"")+(role.skin?" · LittleSkin":"")),
    button("选择",()=>call("role",{mode:"select",id})),button("编辑",()=>formValues(el("roles-form"),{id,name:role.name,uuid:id})),
    button("复制 UUID",()=>navigator.clipboard.writeText(id).then(()=>toast("UUID 已复制")).catch(()=>toast(id))),
@@ -51,8 +104,8 @@ function drawRooms(){
  if(!state.user){target.append(button("登录软件账号",openLogin));return;}
  for(const room of state.rooms){
   const card=node("article",null,"room-card"),row=node("div",null,"room-actions");
-  const binding=state.bindings[room.id], bound=Boolean(binding), selected=room.id===state.room;
-  card.classList.toggle("selected",selected);
+  const binding=state.bindings[room.id], bound=Boolean(binding&&binding.root===state.root&&binding.version===state.version), selected=room.id===state.room;
+  selectable(card,selected,()=>room.membership_role&&call("select_room",{room:room.id}));
   const head=node("div",null,"room-header"), badges=node("div",null,"room-badges");
   const status=room.state==="ready"&&room.playing?"playing":room.state;
   const labels={idle:"空闲",preparing:"准备中",ready:"可加入",playing:"游戏中",uploading:"上传中",recovery_required:"等待恢复"};
@@ -70,21 +123,21 @@ function drawRooms(){
    }
   } catch { /* Older room environments already contain display text. */ }
   card.append(node("p",(environment||"未设置游戏环境")+" · 所有者 "+(room.owner||"—"),"room-meta"));
-  if(binding){
+  if(bound){
    card.append(node("p","本机 "+[binding.version,binding.name].filter(Boolean).join(" · "),"room-meta"));
    if(binding.world)card.append(node("p","存档 "+binding.world,"room-meta room-directory"));
   }
   if(status==="recovery_required")card.append(node("p","上一任 Host 已断开，可按云端副本恢复","room-meta"));
-  row.append(button(selected?"已选中":"设为当前房间",()=>call("select_room",{room:room.id})),
-             button(bound?"重新绑定目录":"绑定当前实例",()=>call("bind",{room:room.id})));
-  if(bound){
+  if(room.membership_role){
+   row.append(button(selected?"已选中":"设为当前房间",()=>call("select_room",{room:room.id})));
+   row.append(button("成员",()=>memberDialog(room)));
+  }else{
+   row.append(button("加入房间",async()=>{if(await call("room_admin",{room:room.id,action:"join"}))refreshRooms();}));
+  }
+  if(bound&&room.membership_role){
    row.prepend(button("在线启动",()=>online(room.id)),button("下载首份副本",()=>call("download",{room:room.id})),
     button("离线恢复检查",()=>{if(confirm("创建独立副本进行离线检查并提交恢复候选？"))call("recovery",{room:room.id,inspection:true});}));
   }
-  row.append(button("成员",async()=>{
-   const people=await call("room_admin",{room:room.id,action:"members"});
-   if(people)alert(people.map(member=>member.actor+" · "+member.role).join("\n")||"暂无成员");
-  }));
   if(room.can_manage){
    row.append(button("改名",async()=>{const name=prompt("房间名称",room.name);if(name){await call("room_admin",{room:room.id,action:"rename",name});refreshRooms();}}),
     button("恢复审批",async()=>{const candidates=await call("room_admin",{room:room.id,action:"recoveries"});if(!candidates?.length){toast("暂无恢复候选");return;}
@@ -99,8 +152,12 @@ async function online(id){
  const room=state.rooms.find(item=>item.id===id);
  const recover=room?.state==="recovery_required";
  if(recover&&!confirm("上一位 Host 未完成上传。使用最近权威版本接管？"))return;
- const restart=recover&&confirm("归档本机未提交副本后同步云端版本？");
- const previous=state.bound_identity[id]?.replaceAll("-","");
+ const pending=state.pending_rooms?.includes(id);
+ const needsRestart=pending&&!(room?.state==="ready");
+ const restart=needsRestart&&confirm("本机有未提交存档。归档原始副本后，使用最新云存档重新开服？取消可在房间内选择离线恢复检查。");
+ if(needsRestart&&!restart)return;
+ const binding=state.bindings[id];
+ const previous=binding?.root===state.root&&binding?.version===state.version?state.bound_identity[id]?.replaceAll("-",""):null;
  const identity_confirmed=Boolean(previous&&previous!==state.role&&confirm("房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？"));
  if(previous&&previous!==state.role&&!identity_confirmed)return;
  await call("online",{room:id,recover,restart,identity_confirmed});
@@ -129,7 +186,7 @@ function drawNetwork(){
  field("状态",labels[phase.phase]||"未启动");
  field("身份",({Host:"主机 Host",Player:"玩家 Player"})[phase.role]||phase.role);
  field("通路",pathBadges.length?pathBadges:peers.length?"正在建立通路":"未连接");
- field("网络类型",nat.nat||"未测量",nat.subtype==="cone"?"chip good":nat.subtype?.startsWith("sym")?"chip relay":null);
+ field("网络类型",nat.nat||"未测量",nat.filtering==="apdf"||nat.subtype?.startsWith("sym")?"chip relay":nat.subtype==="cone"&&["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":null);
  field("入站可达",nat.inbound||"未测量",["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":nat.filtering==="apdf"?"chip relay":null);
  field("打洞进度",phase.mode==="RELAY"?"仅中继":net.targets?"已打通 "+net.direct+"/"+net.targets+" 个对端":"无打洞目标");
  field("房间",room?.name||phase.room);
@@ -163,7 +220,7 @@ function draw(){
  patch("account",state.user,()=>{
   const user=state.user, account=el("account");
   if(user){const face=node("span",(user.nickname||user.name||"?")[0].toUpperCase(),"account-face");if(["grass","bee","fox","slime","ore","pumpkin"].includes(user.avatar)){const image=node("img");image.alt="";image.src="avatar-"+user.avatar+".png";face.replaceChildren(image);}
-  account.replaceChildren(face,document.createTextNode(user.nickname||user.name));}
+  account.replaceChildren(face,document.createTextNode(user.nickname||user.name),node("small",({root:"ROOT",admin:"管理员",player:"玩家"})[user.role]||user.role,"chip"));}
   else account.textContent="登录 Aetherloom";
   el("account-actions").replaceChildren(...(user?[button("用户中心 ↗",()=>call("center")),button("退出登录",()=>call("logout")),button("切换账号",async()=>{await call("logout");const next=await window.pywebview.api.snapshot();if(!next.user)openLogin();})]:[button("登录",openLogin)]));
  });
@@ -171,24 +228,40 @@ function draw(){
  patch("versions",[state.versions,state.version,state.root,state.roots,state.instance_icons],()=>{
   options(el("quick-version"),state.versions.map(v=>[v.id,v.id]),state.version,"选择游戏实例");
   options(el("game-root"),state.roots.map(v=>[v,v]),state.root,"选择根目录");
-  el("version-list").replaceChildren(...state.versions.map(v=>{const row=node("div",null,"row"),icon=node("img");icon.alt="";icon.width=32;icon.height=32;const preset=state.instance_icons[v.id];icon.src="avatar-"+(["grass","ore","pumpkin"].includes(preset)?preset:"grass")+".png";row.append(icon,node("strong",v.id),node("span",[v.minecraft,v.loader,v.loader_version].filter(Boolean).join(" · ")),button(v.id===state.version?"已选择":"选择",()=>call("version",{version:v.id})));return row;}));
+  el("version-list").replaceChildren(...state.versions.map(version=>{
+   const row=node("div",null,"row");
+   selectable(row,version.id===state.version,()=>call("version",{version:version.id}));
+   row.append(iconImage(instanceIcon(version,state.instance_icons[version.id])),node("strong",version.id),
+    node("span",[version.minecraft,version.loader,version.loader_version].filter(Boolean).join(" · ")));
+   return row;
+  }));
   el("instance-name").textContent=state.version||"尚未选择实例";
  });
- patch("rooms",[state.rooms,state.bindings,state.room,state.user],drawRooms);
- const room=state.user&&state.bound.includes(state.room)&&state.rooms.find(r=>r.id===state.room);
+ patch("rooms",[state.rooms,state.bindings,state.room,state.user,state.root,state.version],drawRooms);
+ const roomBinding=state.bindings[state.room];
+ const room=state.user&&roomBinding?.root===state.root&&roomBinding?.version===state.version&&state.rooms.find(r=>r.id===state.room&&r.membership_role);
  el("quick-room").textContent=(room?(room.name||room.id):"未绑定")+" ▸";el("quick-room").classList.toggle("unbound",!room);
  el("status").textContent=state.network.phase.message&&state.busy?state.network.phase.message:state.message;
- el("progress").hidden=state.progress.percent==null;el("progress").value=state.progress.percent||0;
+ const percent=state.progress.percent;
+ el("task-progress").hidden=!state.task_active;
+ if(percent==null)el("progress").removeAttribute("value");else el("progress").value=percent;
+ el("task-status").textContent=el("status").textContent;
+ el("task-percent").textContent=percent==null?"":Number(percent).toFixed(1)+"%";
  document.querySelector('[data-action=offline]').disabled=state.busy;
  document.querySelector('[data-action=online]').disabled=state.busy||!room;
  patch("settings",[state.settings,state.version,state.root],()=>{
   const form=el("settings-form"),mem=form.elements.memory;
   mem.max=Math.max(512,Math.min(65536,state.physical_memory));
-  formValues(form,{...state.settings,theme:state.settings.theme||"system",java_mode:state.settings.java_mode||"auto",isolation:state.settings.isolation||"auto",icon:state.settings.icon||"grass",log_level:state.settings.log_level||"INFO",fullscreen:state.settings.fullscreen||"0"});
-  el("memory-value").textContent=mem.value+" MiB";el("java-path").textContent=state.settings.java||"";
+  el("memory-slider").max=mem.max;
+  document.querySelectorAll("[data-memory]").forEach(b=>b.disabled=Number(b.dataset.memory)>Number(mem.max));
+  formValues(form,{...state.settings,theme:state.settings.theme||"system",java_mode:state.settings.java_mode||"auto",isolation:state.settings.isolation||"auto",icon:state.settings.icon||"",accent:state.settings.accent||"#6252bd",background_opacity:state.settings.background_opacity??"",log_level:state.settings.log_level||"INFO",fullscreen:state.settings.fullscreen||"0"});
+  theme(state.settings.theme);
+  settings.background_opacity.value=state.settings.background_opacity===""||state.settings.background_opacity==null?(document.documentElement.dataset.theme==="dark"?46:38):state.settings.background_opacity;
+  displayMemory(mem.value);displayIcon();
+  el("java-path").textContent=state.settings.java||"";
+  previewAppearance();
   const preset=state.settings.host_presets||{},host=el("host-form");
   formValues(host,{...preset,gamemode:({生存:"survival",创造:"creative",冒险:"adventure",旁观:"spectator"})[preset.mode]||"survival"});host.elements.pvp.checked=preset.pvp!=="禁止";host.elements.commands.checked=Boolean(preset.cheats);
-  theme(state.settings.theme);
  });
  el("identity").textContent=(state.roles[state.role]?.name||"未选离线玩家")+" · "+(state.role||"—");
  patch("network",state.network,drawNetwork);
@@ -230,8 +303,19 @@ el("file-open").onclick=()=>call("file_action",{category,mode:"open"});
 el("find-worlds").onclick=worldList;
 el("quick-version").onchange=e=>e.target.value&&call("version",{version:e.target.value});
 el("game-root").onchange=e=>e.target.value&&call("select_root",{root:e.target.value});
-el("account-menu").onmouseenter=()=>el("account-menu").open=true;
-el("account-menu").onmouseleave=()=>{if(!el("account-menu").matches(":focus-within"))el("account-menu").open=false;};
+const accountMenu = el("account-menu");
+let accountClose;
+accountMenu.onpointerenter = event => {
+ if (event.pointerType !== "mouse") return;
+ clearTimeout(accountClose);
+ accountMenu.open = true;
+};
+accountMenu.onpointerleave = () => {
+ clearTimeout(accountClose);
+ accountClose = setTimeout(() => { if (!accountMenu.matches(":hover, :focus-within")) accountMenu.open = false; }, 250);
+};
+document.addEventListener("pointerdown",event=>{if(!accountMenu.contains(event.target))accountMenu.open=false;});
+document.addEventListener("keydown",event=>{if(event.key==="Escape")accountMenu.open=false;});
 el("login-cancel").onclick=()=>el("login").close();
 el("login-form").onsubmit=e=>{e.preventDefault();const body=bodyOf(e.target);e.target.elements.password.value="";el("login").close();call("login",body);};
 el("roles-form").onsubmit=e=>{e.preventDefault();call("role",bodyOf(e.target));e.target.reset();};
@@ -246,7 +330,56 @@ el("skin-form").onsubmit=async e=>{
 };
 el("unlink").onclick=()=>call("skin",{unlink:true});
 el("settings-form").onsubmit=e=>{e.preventDefault();call("settings",bodyOf(e.target));};
-el("settings-form").elements.memory.oninput=e=>el("memory-value").textContent=e.target.value+" MiB";
+const settings=el("settings-form").elements;
+function displayMemory(value){
+ const mb=Number(value);
+ if(mb<512||mb>Number(settings.memory.max))return;
+ el("memory-slider").value=mb;
+ el("memory-value").textContent=mb+" MiB ("+Number((mb/1024).toFixed(2))+" GiB)";
+}
+el("memory-slider").oninput=event=>{settings.memory.value=event.target.value;displayMemory(event.target.value);};
+settings.memory.oninput=event=>displayMemory(event.target.value);
+document.querySelectorAll("[data-memory]").forEach(b=>b.onclick=()=>{settings.memory.value=b.dataset.memory;displayMemory(b.dataset.memory);});
+function previewAppearance(){
+ const root=document.documentElement;
+ const color=settings.accent.value;
+ root.style.setProperty("--accent",color);
+ root.style.setProperty("--accent-strong","color-mix(in srgb,"+color+" 82%, #26243a)");
+ root.style.setProperty("--accent-soft","color-mix(in srgb,"+color+" 16%,transparent)");
+ const channels=color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+ const light=.2126*channels[0]+.7152*channels[1]+.0722*channels[2];
+ root.style.setProperty("--on-accent",light>.179?"#080b12":"#ffffff");
+ root.style.setProperty("--world-image",Number(settings.background_opacity.value)/100);
+ el("background-value").textContent=settings.background_opacity.value+"%";
+}
+settings.accent.oninput=previewAppearance;
+settings.background_opacity.oninput=previewAppearance;
+function currentVersion(){return state.versions?.find(v=>v.id===state.version);}
+function displayIcon(){
+ const key=instanceIcon(currentVersion(),settings.icon.value);
+ el("choose-icon").replaceChildren(iconImage(key),document.createTextNode(settings.icon.value?icons[key]:"按加载器自动"));
+}
+el("choose-icon").onclick=()=>{
+ el("icon-grid").replaceChildren(...Object.entries({"":"按加载器自动",...icons}).map(([key,label])=>{
+  const option=button(label,()=>{settings.icon.value=key;displayIcon();el("instance-icons").close();});
+  option.prepend(iconImage(instanceIcon(currentVersion(),key)));
+  option.setAttribute("aria-pressed",String(key===settings.icon.value));
+  return option;
+ }));
+ el("instance-icons").showModal();
+};
+el("scan-java").onclick=async()=>{
+ const found=await call("java_scan");
+ if(!found)return;
+ options(el("java-options"),found.runtimes.map(runtime=>[runtime.path,
+  (runtime.path===found.recommended?"推荐 · ":"")+(!runtime.supported?"不支持 · ":"")+"Java "+runtime.version+" · "+runtime.bits+" 位 · "+runtime.path]),
+  state.settings.java_mode==="manual"?state.settings.java:"","自动使用推荐 Java "+found.major);
+ if(!found.runtimes.length)toast("没有发现已安装的 Java，可手动指定或下载推荐版本");
+};
+el("java-options").onchange=event=>{
+ const java=event.target.value;
+ call("settings",{java,java_mode:java?"manual":"auto"});
+};
 el("host-form").onsubmit=e=>{e.preventDefault();const f=e.target.elements;call("settings",{host_presets:{...bodyOf(e.target),mode:({survival:"生存",creative:"创造",adventure:"冒险",spectator:"旁观"})[f.gamemode.value],pvp:f.pvp.checked?"允许":"禁止",cheats:f.commands.checked,official_auth:false}});};
 window.addEventListener("pywebviewready",async()=>{
  async function tick(){try{state=await window.pywebview.api.snapshot();draw();document.documentElement.dataset.ready="true";}catch(e){toast(e.message);}setTimeout(tick,500);}

@@ -141,12 +141,13 @@ class Desktop:
                                         for v in self.versions},
                         role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
-                        bindings={room:{key:binding.get(key) for key in ("version","name","world")}
+                        bindings={room:{key:binding.get(key) for key in ("root","version","name","world")}
                                   for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
-                        busy=bool(self.job or self.process), progress=self.progress, network=self._network(), logs=self.logs,
-                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","accent","transfer_workers","log_level","host_presets")},
+                        pending_rooms=[room for room,b in self.data.get("room_bindings",{}).items() if b.get("world") and (Path(b["world"])/".aetherloom/pending-session.json").is_file()],
+                        busy=bool(self.job or self.process), task_active=bool(self.job), progress=self.progress, network=self._network(), logs=self.logs,
+                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","accent","background_opacity","transfer_workers","log_level","host_presets")},
                         physical_memory=(physical_memory_mib() or (16384,16384))[0])
 
     def invoke(self, action, payload):
@@ -156,7 +157,7 @@ class Desktop:
             "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
             "stop": self._stop, "bind": self._bind, "select_room": self._select_room, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
             "worlds": self._worlds, "publish": self._publish, "room_admin": self._room_admin, "face": self._face, "download": self._download, "prune": self._prune,
-            "recovery": self._online, "java": self._pick_java, "java_download": self._java_download,
+            "recovery": self._online, "java": self._pick_java, "java_scan": self._java_scan, "java_download": self._java_download,
             "export": self._export, "nat": self._probe, "skin": self._skin,
         }
         try:
@@ -189,6 +190,7 @@ class Desktop:
             finally:
                 with self.lock:
                     self.job = None
+                    self.progress = {}
                     self.session = None
                     self.streams.clear()
                     self.metrics.update(speed_up=0, speed_down=0)
@@ -237,6 +239,7 @@ class Desktop:
             for key in OPTIONS:
                 defaults = {"java_mode":"auto","memory":4096,"fullscreen":"0","isolation":"auto"}
                 self.data[key] = profile.get(key,defaults.get(key,""))
+            self._restore_instance_room()
             self._save()
 
     def _select_root(self, body):
@@ -282,13 +285,23 @@ class Desktop:
     def _settings(self, body):
         with self.lock:
             self._idle()
-            allowed = {*OPTIONS,"url","theme","accent","transfer_workers","log_level","host_presets"}
+            allowed = {*OPTIONS,"url","theme","accent","background_opacity","transfer_workers","log_level","host_presets"}
             if body.keys()-allowed:
                 raise ValueError("未知设置")
             if "accent" in body and not __import__("re").fullmatch(r"#[0-9a-fA-F]{6}",str(body["accent"])):
                 raise ValueError("主题色必须为六位十六进制颜色")
+            if "background_opacity" in body and not 0 <= int(body["background_opacity"]) <= 100:
+                raise ValueError("背景图可见度须为 0–100")
+            if "icon" in body and body["icon"] not in ("","grass","ore","pumpkin","bee","fox","slime","forge","neoforge","fabric","quilt"):
+                raise ValueError("未知实例图标")
             if "url" in body and not self._server_url(body["url"]):
                 raise ValueError("请输入有效的 HTTPS 服务地址")
+            if body.get("java_mode") == "manual" or body.get("java"):
+                path = body.get("java",self.data.get("java"))
+                if not path:
+                    raise ValueError("请先选择 Java 可执行文件")
+                if reason := launch_compatibility(inspect_java(path)):
+                    raise ValueError(reason)
             if "memory" in body and not 512 <= int(body["memory"]) <= 65536:
                 raise ValueError("内存范围为 512–65536 MiB")
             if "transfer_workers" in body and not 1 <= int(body["transfer_workers"]) <= 256:
@@ -364,10 +377,14 @@ class Desktop:
             with self.lock:
                 if self.api is not api:
                     return
+                first_room_refresh = not self.rooms
                 self.rooms = rooms
                 self.user = user
+                if first_room_refresh and not self.job and not self.process:
+                    self._restore_instance_room()
+                    self._save()
                 selected=self.data.get("selected_room")
-                if selected and not any(room["id"]==selected for room in rooms):
+                if selected and not any(room["id"]==selected and room.get("membership_role", True) for room in rooms):
                     self.data["selected_room"]=""
                     self._save()
                 room = self.phase.get("room") if self.session else self.data.get("selected_room")
@@ -443,6 +460,13 @@ class Desktop:
                     options = {"skin_service":(source.issuer,source.metadata),"authlib_jar":assets()/"authlib-injector.jar"}
                 except (ValueError,OSError,KeyError,TypeError):
                     self._notify("status","LittleSkin 不可用，使用默认皮肤")
+            # Modern releases can disable multiplayer when launched without a
+            # profile provider. Serve only this local offline UUID via loopback.
+            mc = describe(binding["root"], binding["version"])["minecraft"]
+            if source is None and re.match(r"^26\.", mc):
+                source = OfflineSkinProfile(binding["name"], binding["uuid"], None,
+                    {"meta":{"serverName":"Aetherloom Offline","feature.no_mojang_namespace":True},"skinDomains":[]})
+                options = {"skin_service":(source.issuer,source.metadata),"authlib_jar":assets()/"authlib-injector.jar"}
             try:
                 game = launch(binding["root"],binding["version"],java,binding["name"],binding["run"],binding["memory"],
                               custom_uuid=binding["uuid"],options=binding,**options)
@@ -466,36 +490,70 @@ class Desktop:
                 return value
         raise ValueError("请刷新并选择共享房间")
 
+    def _restore_instance_room(self):
+        if not self.api:
+            return
+        room_id = self.data.get("instance_rooms", {}).get(self._profile_key())
+        if not room_id:
+            room_id = next((room for room, binding in self.data.get("room_bindings", {}).items()
+                            if (binding.get("root"),binding.get("version")) ==
+                            (self.data.get("root"),self.data.get("version"))), None)
+        room = next((item for item in self.rooms if item["id"] == room_id and item.get("membership_role", True)), None)
+        self.data["selected_room"] = ""
+        if room:
+            try:
+                self._bind_room(room)
+            except ValueError:
+                pass
+
     def _select_room(self, body):
-        self._authenticated()
-        room = self._room(body["room"])
-        with self.lock:
-            self.data["selected_room"] = room["id"]
-            self._save()
+        self._bind(body)
+
+    def _bind_room(self, room):
+        if not room.get("membership_role", True):
+            raise ValueError("请先加入此共享房间")
+        binding = self._binding()
+        validate(describe(binding["root"], binding["version"]), room["environment"], backend="agent")
+        room_id = room["id"]
+        bindings = self.data.setdefault("room_bindings", {})
+        profile_bindings = self.data.setdefault("instance_bindings", {})
+        per_instance = profile_bindings.setdefault(self._profile_key(), {})
+        latest = bindings.get(room_id, {})
+        if latest.get("root") and latest.get("version"):
+            previous_key = latest["root"] + "|" + latest["version"]
+            profile_bindings.setdefault(previous_key, {})[room_id] = latest
+        old = per_instance.get(room_id, latest)
+        world = Path(binding["run"]) / "saves" / ("Aetherloom-" + room_id)
+        if old.get("run") == binding["run"] and old.get("world"):
+            world = Path(old["world"])
+        elif old.get("root")==binding["root"] and old.get("version")==binding["version"] and old.get("world") and (Path(old["world"])/".aetherloom/pending-session.json").is_file():
+            raise ValueError("旧绑定有待恢复的进度。请先回旧实例归档或恢复")
+        if old.get("world")==str(world) and (old.get("uuid") or old.get("save_uuid")):
+            binding["save_uuid"] = old.get("save_uuid") or old["uuid"]
+            binding["name"] = old.get("name", binding["name"])
+        binding["world"] = str(world)
+        bindings[room_id] = binding
+        per_instance[room_id] = binding
+        self.data.setdefault("instance_rooms", {})[self._profile_key()] = room_id
+        self.data["selected_room"] = room_id
 
     def _bind(self, body):
         self._authenticated()
         with self.lock:
             self._idle()
-            room = self._room(body["room"])
-            binding = self._binding()
-            validate(describe(binding["root"],binding["version"]),room["environment"],backend="agent")
-            old = self.data.setdefault("room_bindings",{}).get(room["id"],{})
-            world = Path(binding["run"])/"saves"/("Aetherloom-"+room["id"])
-            if old.get("run") == binding["run"] and old.get("world"):
-                world = Path(old["world"])
-            if old.get("uuid") or old.get("save_uuid"):
-                binding["save_uuid"] = old.get("save_uuid") or old["uuid"]
-                binding["name"] = old.get("name",binding["name"])
-            binding["world"] = str(world)
-            self.data["room_bindings"][room["id"]] = binding
-            self.data["selected_room"] = room["id"]
+            self._bind_room(self._room(body["room"]))
             self._save()
 
     def _online(self, body):
         api = self._authenticated()
         room = self._room(body.get("room") or self.data.get("selected_room"))
         bound = self.data.get("room_bindings",{}).get(room["id"])
+        if not body.get("inspection"):
+            with self.lock:
+                self._idle()
+                self._bind_room(room)
+                self._save()
+                bound = self.data["room_bindings"][room["id"]]
         if not bound:
             raise ValueError("请先绑定房间与本地游戏版本")
         role = self.data["desktop_roles"].get(self.data["desktop_role"])
@@ -527,6 +585,15 @@ class Desktop:
     def _stop(self, _body):
         if self.session:
             self.session.stop = True
+
+    def _java_scan(self, _body):
+        root = self.data.get("root")
+        major = required_java(manifest(Path(root), self.data["version"])) if root and self.data.get("version") else 17
+        runtimes = find_runtimes(root or self.directory, self.directory/"java", known=[self.data.get("java")])
+        recommended = choose_java(runtimes, major)
+        return {"major":major, "recommended":recommended.path if recommended else "",
+                "runtimes":[dict(path=r.path, version=r.version, bits=r.bits, source=r.source,
+                                 supported=not launch_compatibility(r)) for r in runtimes]}
 
     def _pick_java(self, _body):
         files = self._dialog("OPEN",file_types=("Java (*.exe)",))
@@ -606,6 +673,12 @@ class Desktop:
         action = body.get("action")
         if action == "members":
             return api(base+"/members")
+        if action == "join":
+            return api(base+"/join",{})
+        if action == "member":
+            return api(base+"/members",{"username":body["username"],"role":body["role"]})
+        if action == "transfer":
+            return api(base,{"owner":body["username"]},method="PATCH")
         if action == "rename":
             return api(base,{"name":body["name"]},method="PATCH")
         if action == "delete":
@@ -755,7 +828,24 @@ class Desktop:
     def _probe(self, _body):
         from .network_status import probe_nat
         def probe():
-            self.nat = probe_nat()
+            from .vendor.craftlink.stun import STUN_SERVERS
+            servers = list(STUN_SERVERS)
+            url = self.api.url if self.api else self.data.get("url")
+            if url:
+                try:
+                    host = urlsplit(url).hostname
+                    ports = API(url,"")("/health").get("stun_ports", [])
+                    own = [(host,port) for port in ports if host and isinstance(port,int) and 0 < port < 65536]
+                    servers = list(dict.fromkeys(own + servers))
+                except (ValueError,OSError):
+                    pass
+            try:
+                result = probe_nat(servers)
+            except (ValueError,OSError) as error:
+                self._note("NAT 探测失败：" + str(error))
+                return
+            with self.lock:
+                self.nat = result
         threading.Thread(target=probe,daemon=True).start()
 
     def _skin(self, body):

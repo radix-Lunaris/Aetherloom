@@ -751,3 +751,25 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
   .aurora { display: none; }
   .world-core { transform: none; }
 }
+
+.account-pop::before, #account-actions::before { content:""; position:absolute; inset:auto 0 100%; height:16px; }
+
+:root { --world-image: .38; --selected-surface: color-mix(in srgb,var(--accent) 19%,var(--surface-strong)); }
+html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in srgb,var(--accent) 22%,var(--surface-strong)); }
+.row.selected, .room-card.selected { background:var(--selected-surface); border:1px solid var(--accent); box-shadow:inset 4px 0 var(--accent); }
+.row.selected strong, .room-card.selected h2 { color:var(--text); }
+.selectable-row, .room-card { transition:background .16s,border-color .16s,box-shadow .16s; }
+.selectable-row { cursor:pointer; }
+.selectable-row:hover { border-color:var(--accent); }
+.java-bar { margin-top:14px; gap:10px; flex-wrap:wrap; }
+#java-options { width:auto; max-width:100%; flex:1 1 280px; }
+#choose-icon { display:flex; align-items:center; gap:10px; margin-top:7px; }
+#choose-icon img, .icon-grid img { width:32px; height:32px; object-fit:contain; }
+.icon-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); gap:10px; margin:16px 0; }
+.icon-grid button { display:grid; justify-items:center; gap:8px; padding:12px; }
+.icon-grid button[aria-pressed="true"] { border-color:var(--accent); background:var(--selected-surface); }
+#task-progress { position:fixed; inset:auto 0 0; z-index:21; padding:9px 24px 12px; border-top:1px solid var(--line); background:var(--surface-strong); backdrop-filter:blur(18px); box-shadow:var(--shadow); }
+#task-progress > div { display:flex; justify-content:space-between; gap:16px; }
+#task-progress progress { width:100%; height:6px; accent-color:var(--accent); }
+body:has(#task-progress:not([hidden])) .main-area { padding-bottom:58px; }
+#member-list .row { margin:10px 0; }
