@@ -1,3 +1,11 @@
+## 2026-12-05 本地单文件 release 构建验证
+
+- 来源提交 e79ed942a7244fc2731914414ca0a00a29af9a3a，按 scripts/build-release.ps1 完整构建；Java 辅助模块编译、固定哈希 authlib-injector 获取、客户端和服务端打包均成功。
+- 唯一交付目录 release/ 保留 Aetherloom.exe（31,952,064 字节）、Aetherloom-Server.tar.gz（1,034,910 字节）和 SHA256SUMS.txt；旧 dist 与编译中间目录已按脚本清理。
+- 打包后 `Aetherloom.exe --smoke-test` 退出码 0，独立原生窗口可启动；LittleSkin 多角色实窗选择与确认回调通过。
+- 归档检查确认 authlib-injector、aetherloom-agent、Bridge、playerdata、cryptography 46.0.3 及其许可证均已嵌入。
+- EXE SHA-256：bc4511f65f60c022bbb78380176a606d06334eb3aa3a8083df8a4b5952f93853；服务端包 SHA-256：39632c519ccadd1fcbad7b04d169a76760d7478d0e51b783fa47fc7ec37af210；已与 SHA256SUMS.txt 逐项核对一致。未发布 GitHub Release，未部署服务器。
+
 ## 2026-12-05 LittleSkin 与关键缺陷修复
 
 - LittleSkin 多角色登录：原生窗口和 WebView 在多角色账号下均显示角色选择；已默认选中 A 时改选 B 会按 Yggdrasil refresh 流程完成，而不是错误拒绝。单角色无需额外步骤，取消或失效不会保存半登录状态。
