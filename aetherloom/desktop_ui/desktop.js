@@ -1,6 +1,6 @@
 "use strict";
 const el=id=>document.getElementById(id);
-const {t}=window.AetherloomI18n;
+const {t,banNotice}=window.AetherloomI18n;
 let state={},page="home",category="mods",localFiles=[],timer,refreshing=false,last=new Map();
 const bodyOf=form=>Object.fromEntries(new FormData(form));
 function node(tag,text,cls){const item=document.createElement(tag);if(text!=null)item.textContent=text;if(cls)item.className=cls;return item;}
@@ -312,12 +312,12 @@ function drawLoginError(error){
  const target=el("login-error"),reason=el("login-error-reason"),expiry=el("login-error-expiry");
  target.hidden=!error;
  if(!error)return;
- el("login-error-title").textContent=t(error.message);
- reason.hidden=!error.reason;
- reason.textContent=error.reason?t("封禁原因：{reason}").replace("{reason}",()=>error.reason):"";
- expiry.hidden=error.code!=="account_banned";
- expiry.textContent=error.expires_at?t("将于 {time} 解封").replace("{time}",
-  new Date(error.expires_at*1000).toLocaleString(document.documentElement.lang)):t("账号已被永久封禁");
+ const ban=banNotice(error);
+ el("login-error-title").textContent=ban?.title||t(error.message);
+ reason.textContent=ban?.reason||"";
+ reason.hidden=!ban?.reason;
+ expiry.textContent=ban?.expiry||"";
+ expiry.hidden=!ban;
 }
 function draw(){
  patch("login-error",state.login_error,()=>drawLoginError(state.login_error));

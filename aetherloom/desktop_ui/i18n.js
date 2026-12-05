@@ -634,7 +634,7 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 账号封禁|Account suspension|アカウント停止
 当前账号可登录。|This account can sign in.|このアカウントはログインできます。
 保存账号设置|Save account settings|アカウント設定を保存
-登录记录从 1.2.0 开始统计。|Login activity is recorded from version 1.2.0.|ログイン履歴はバージョン 1.2.0 から記録されます。
+登录记录从 1.2.1 开始统计。|Login activity is recorded from version 1.2.1.|ログイン履歴はバージョン 1.2.1 から記録されます。
 在线状态|Online status|オンライン状態
 登录次数|Logins|ログイン回数
 最后登录|Last login|最終ログイン
@@ -648,7 +648,32 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 详细|Detailed|詳細
 隐藏账号页及目录接口。|Hide the account page and directory API.|アカウントページと一覧 API を非表示にします。
 查看账号、角色和账号状态。|Show accounts, roles, and account status.|アカウント、役割、アカウント状態を表示します。
-查看登录 IP、时间、创建者等资料。|Show login IPs, timestamps, creators and other details.|ログイン IP、日時、作成者などの詳細を表示します。`;
+查看登录 IP、时间、创建者等资料。|Show login IPs, timestamps, creators and other details.|ログイン IP、日時、作成者などの詳細を表示します。
+搜索账号|Search accounts|アカウントを検索
+搜索账号或昵称|Search account or display name|アカウント名または表示名を検索
+账号搜索结果|Account search results|アカウント検索結果
+没有匹配的账号|No matching accounts|一致するアカウントがありません
+注销|Delete my account|アカウントを削除
+注销账号|Delete my account|アカウントを削除
+继续注销|Continue account deletion|アカウント削除を続ける
+确认注销账号|Confirm deleting my account|自身のアカウント削除を確定
+只有普通玩家可注销自己的账号|Only players can delete their own accounts.|自分のアカウントを削除できるのは一般プレイヤーのみです。
+本月剩余修改次数|Changes remaining this month|今月の残り変更回数
+名字|Name|名前
+本月名字已修改5次|You have already changed your name five times this month.|今月はすでに名前を5回変更しました。
+本月密码已修改5次|You have already changed your password five times this month.|今月はすでにパスワードを5回変更しました。
+本月头像已修改5次|You have already changed your avatar five times this month.|今月はすでにアバターを5回変更しました。
+更改登录用户名|Change login username|ログインユーザー名を変更
+登录用户名|Login username|ログインユーザー名
+用户名和昵称共用每月名字修改次数。|The username and display name share the same monthly name allowance.|ユーザー名と表示名は毎月の名前変更回数を共有します。
+保存用户名|Save username|ユーザー名を保存
+用户名已更新|Username updated|ユーザー名を更新しました
+密码未发生变化|The password has not changed.|パスワードに変更はありません。
+用户名仅允许英文字母、数字和 !！@#￥%&*|Use English letters, digits, and !！@#￥%&* for the username.|ユーザー名には英字、数字、!！@#￥%&* が使えます。
+英文字母、数字或 !！@#￥%&*|Letters, numbers or !！@#￥%&*|英字、数字、または !！@#￥%&*
+6至20位|6 to 20 characters|6～20文字
+密码应为6至20位|The password must contain 6 to 20 characters.|パスワードは6～20文字で入力してください。
+新密码（留空不修改，6至20位）|New password (6–20 characters, optional)|新しいパスワード（6～20文字、任意）`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});
@@ -693,6 +718,15 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
   set(language);
   try { localStorage.setItem(storageKey,current); } catch {}
  }
- window.AetherloomI18n = {t,set,remember};
+ function banNotice(detail) {
+  if(detail?.code!=="account_banned")return null;
+  return {
+   title:t(detail.message),
+   reason:detail.reason?t("封禁原因：{reason}").replace("{reason}",()=>detail.reason):"",
+   expiry:detail.expires_at==null?t("账号已被永久封禁"):t("将于 {time} 解封").replace("{time}",
+    new Date(detail.expires_at*1000).toLocaleString(document.documentElement.lang))
+  };
+ }
+ window.AetherloomI18n = {t,set,remember,banNotice};
  set(stored || document.documentElement.lang);
 })();

@@ -41,15 +41,16 @@ class ManagementTests(unittest.TestCase):
                 # Root counts as an enabled administrator, as in CraftLink.
                 self.assertEqual(c.delete('/api/users/admin',headers=root).status_code,200)
 
-    def test_self_service_shared_monthly_budget(self):
+    def test_self_service_name_budget_is_independent_of_password(self):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);add_user(app.state.store,'friend','123456','player')
             with TestClient(app) as c:
                 token=c.post('/api/login',json=dict(username='friend',password='123456')).json()['token']
                 headers={'Authorization':'Bearer '+token}
-                for name in ('friend1','friend2','friend3'):
-                    self.assertEqual(c.patch('/api/me',headers=headers,json={'username':name}).status_code,200)
-                self.assertEqual(c.patch('/api/me',headers=headers,json={'password':'abcdef'}).status_code,429)
+                for index in range(1,6):
+                    self.assertEqual(c.patch('/api/me',headers=headers,json={'username':f'friend{index}'}).status_code,200)
+                self.assertEqual(c.patch('/api/me',headers=headers,json={'username':'friend6'}).status_code,429)
+                self.assertEqual(c.patch('/api/me',headers=headers,json={'password':'abcdef'}).status_code,200)
 
     def test_expired_unpublished_room_can_be_deleted(self):
         with tempfile.TemporaryDirectory() as d:

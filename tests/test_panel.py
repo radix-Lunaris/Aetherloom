@@ -12,7 +12,7 @@ class PanelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'AETHERLOOM_PANEL':'1'}):
             app=create_app(d)
             add_user(app.state.store,'root','a-panel-root-password','root')
-            add_user(app.state.store,'player','a-panel-user-password','player')
+            add_user(app.state.store,'player','panel-user-pass','player')
             with TestClient(app) as c:
                 page=c.get('/')
                 self.assertIn('Aetherloom',page.text)
@@ -23,7 +23,7 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(c.get('/docs').status_code,404)
                 self.assertEqual(c.get('/openapi.json').status_code,404)
                 self.assertEqual(c.get('/api/users').status_code,401)
-                p=c.post('/api/login',json={'username':'player','password':'a-panel-user-password'}).json()
+                p=c.post('/api/login',json={'username':'player','password':'panel-user-pass'}).json()
                 self.assertEqual(c.get('/api/users',headers={'Authorization':'Bearer '+p['token']}).status_code,404)
                 r=c.post('/api/login',json={'username':'root','password':'a-panel-root-password'}).json()
                 result=c.get('/api/users',headers={'Authorization':'Bearer '+r['token']})
@@ -78,6 +78,97 @@ class PanelTests(unittest.TestCase):
                 client.patch("/api/users/detailed",headers=root,json={"directory_access":"hidden"}).raise_for_status()
                 self.assertEqual(client.get("/api/me",headers=detailed).json()["directory_access"],"hidden")
                 self.assertEqual(client.get("/api/account-directory",headers=detailed).status_code,404)
+
+    def test_player_can_delete_only_their_own_account_and_all_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app=create_app(directory)
+            for name,role in (("root","root"),("player","player"),("friend","player")):
+                add_user(app.state.store,name,"test-password",role)
+            with TestClient(app) as client:
+                def login(name):
+                    return {"Authorization":"Bearer "+client.post("/api/login",json={
+                        "username":name,"password":"test-password"}).json()["token"]}
+                root,first,second,friend=login("root"),login("player"),login("player"),login("friend")
+                self.assertEqual(client.delete("/api/me",headers=root).status_code,403)
+                self.assertEqual(client.delete("/api/users/friend",headers=first).status_code,404)
+                client.delete("/api/me",headers=first).raise_for_status()
+                for headers in (first,second):
+                    self.assertEqual(client.get("/api/me",headers=headers).status_code,401)
+                self.assertEqual(client.get("/api/me",headers=friend).status_code,200)
+                self.assertNotIn("player",[item["name"] for item in client.get("/api/users",headers=root).json()])
+
+    def test_separate_monthly_player_quotas_survive_role_changes(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory,patch("aetherloom.management.quota_month",return_value="2030-01") as month:
+            app=create_app(directory)
+            add_user(app.state.store,"root","root-password","root")
+            add_user(app.state.store,"player","initial-pass","player")
+            with TestClient(app) as client:
+                def login(user,password):
+                    return {"Authorization":"Bearer "+client.post("/api/login",json={"username":user,"password":password}).json()["token"]}
+                root=login("root","root-password")
+                username="player"
+                password="initial-pass"
+                player=login(username,password)
+                for index in range(5):
+                    username="player"+str(index)
+                    client.patch("/api/me",headers=player,json={"username":username}).raise_for_status()
+                self.assertEqual(client.patch("/api/me",headers=player,json={"username":"tooMany"}).status_code,429)
+                profile={"nickname":"","email":"","avatar":"initial"}
+                for avatar in ("grass","bee","fox","slime","ore"):
+                    profile["avatar"]=avatar
+                    client.put("/api/me/profile",headers=player,json=profile).raise_for_status()
+                self.assertEqual(client.put("/api/me/profile",headers=player,json={**profile,"avatar":"pumpkin"}).status_code,429)
+                client.put("/api/me/profile",headers=player,json={**profile,"email":"test@example.com"}).raise_for_status()
+                for index in range(5):
+                    updated="newpass"+str(index)
+                    client.post("/api/me/password",headers=player,json={"current_password":password,"password":updated}).raise_for_status()
+                    password=updated
+                    player=login(username,password)
+                self.assertEqual(client.post("/api/me/password",headers=player,json={"current_password":password,"password":"blocked"}).status_code,429)
+                self.assertEqual(client.get("/api/me",headers=player).json()["changes_remaining"],{"name":0,"password":0,"avatar":0})
+                admin_path="/api/users/"+username
+                client.patch(admin_path,headers=root,json={"role":"admin"}).raise_for_status()
+                self.assertIsNone(client.get("/api/me",headers=player).json()["changes_remaining"])
+                client.put("/api/me/profile",headers=player,json={**profile,"nickname":"管理员期间","avatar":"fox"}).raise_for_status()
+                client.patch("/api/me",headers=player,json={"username":"asAdmin"}).raise_for_status()
+                username="asAdmin"
+                client.patch("/api/users/"+username,headers=root,json={"role":"player"}).raise_for_status()
+                player=login(username,password)
+                self.assertEqual(client.get("/api/me",headers=player).json()["changes_remaining"],{"name":0,"password":0,"avatar":0})
+                self.assertEqual(client.put("/api/me/profile",headers=player,json={**profile,"nickname":"受限","avatar":"fox"}).status_code,429)
+                month.return_value="2030-02"
+                self.assertEqual(client.get("/api/me",headers=player).json()["changes_remaining"],{"name":5,"password":5,"avatar":5})
+                client.put("/api/me/profile",headers=player,json={**profile,"nickname":"第二月","avatar":"grass"}).raise_for_status()
+                self.assertEqual(client.get("/api/me",headers=player).json()["changes_remaining"],{"name":4,"password":5,"avatar":4})
+
+    def test_new_username_and_password_validation_preserves_legacy_credentials_and_root(self):
+        from aetherloom.management import password_hash
+        with tempfile.TemporaryDirectory() as directory:
+            app=create_app(directory)
+            store=app.state.store
+            root_password="root-passphrase-longer-than-twenty"
+            add_user(store,"根账号",root_password,"root")
+            legacy_password="legacy-password-longer-than-twenty"
+            salt,digest=password_hash(legacy_password,root=True)
+            with store.connect() as db:
+                db.execute("INSERT INTO accounts VALUES (?,?,?,?)",("旧账号",salt,digest,"player"))
+                db.execute("INSERT INTO account_activity(name) VALUES (?)",("旧账号",))
+            with TestClient(app) as client:
+                root={"Authorization":"Bearer "+client.post("/api/login",json={"username":"根账号","password":root_password}).json()["token"]}
+                body={"username":"Legal!！@#￥%&*","password":"Ab!！@#￥%&*","role":"player"}
+                client.post("/api/users",headers=root,json=body).raise_for_status()
+                for invalid in ("空白","has space","invalid?name"):
+                    self.assertEqual(client.post("/api/users",headers=root,json={**body,"username":invalid}).status_code,400)
+                for invalid in ("short","x"*21):
+                    self.assertEqual(client.post("/api/users",headers=root,json={**body,"username":"lengthtest","password":invalid}).status_code,400)
+                legacy=client.post("/api/login",json={"username":"旧账号","password":legacy_password})
+                legacy.raise_for_status()
+                client.put("/api/me/profile",headers={"Authorization":"Bearer "+legacy.json()["token"]},
+                           json={"nickname":"旧昵称","email":"","avatar":"grass"}).raise_for_status()
+                client.post("/api/me/password",headers=root,json={
+                    "current_password":root_password,"password":"another-root-long-credential"
+                }).raise_for_status()
 
     def test_web_sessions_and_profile(self):
         current=dict(icp="ICP sample",domain="panel.example.org",port=45670,path="abcdefghijklmnop")

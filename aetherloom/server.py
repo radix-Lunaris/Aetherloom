@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from .store import Authority, Conflict
 from .management import (
-    ACCOUNT_ENABLED, account_directory_level, audit, edit_account, install, password_hash,
+    ACCOUNT_ENABLED, account_directory_level, audit, current_actor, edit_account, install, password_hash,
     set_directory_level, valid_name,
 )
 from . import __version__
@@ -399,6 +399,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         if result.get('username')!=user['name']:relay.rename(user['name'],result['username'])
         return result
 
+    @app.delete('/api/me')
+    def delete_own_account(user=Depends(authenticate)):
+        if user["role"]!="player":
+            raise HTTPException(403,"只有普通玩家可注销自己的账号")
+        return edit_account(store,user,user["name"],{},delete=True,allow_self_delete=True)
+
     @app.get('/api/me')
     def get_self(user=Depends(authenticate)):
         return personal.personal(store,{k:user[k] for k in ("name","role")})
@@ -772,10 +778,15 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     return app
 
 def add_user(store,name,password,role,created_by=None,directory_access=None):
-    valid_name(name,minimum=1)
     if role not in ('root','admin','player'):raise ValueError('未知权限组')
-    salt,digest=password_hash(password)
+    valid_name(name,root=role=="root")
+    salt,digest=password_hash(password,root=role=="root")
     with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if created_by:
+            creator=current_actor(c,{"name":created_by})
+            if creator["role"] not in ("root","admin") or (role=="admin" and creator["role"]!="root"):
+                raise HTTPException(403,"无权创建该角色")
         if role=="root" and c.execute("SELECT 1 FROM accounts WHERE role='root'").fetchone():
             raise ValueError("root已存在")
         c.execute("INSERT INTO accounts(name,salt,digest,role) VALUES (?,?,?,?)",(name,salt,digest,role))
@@ -798,7 +809,7 @@ def main():
         p.error("Passwords differ")
     app=create_app(a.data)
     if a.action=='reset-root':
-        salt,digest=password_hash(password)
+        salt,digest=password_hash(password,root=True)
         with app.state.store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             row=c.execute("SELECT name FROM accounts WHERE role='root'").fetchone()

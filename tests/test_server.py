@@ -157,6 +157,7 @@ class ServerTests(unittest.TestCase):
                 db.execute("DELETE FROM account_activity")
                 audit(db,"operator","create_user","original")
                 audit(db,"operator","edit_user","original",{"new_name":"renamed"})
+                db.execute("UPDATE audit SET created=1700000000")
             backfill_activity(store)
             with store.connect() as db:
                 rows={r["name"]:r for r in db.execute("SELECT * FROM account_activity").fetchall()}
@@ -191,8 +192,8 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(c.post("/api/login",json={"username":"root","password":"wrong"}).status_code,401)
                 token=c.post("/api/login",json={"username":"root","password":"a-long-root-password"}).json()["token"]
                 headers={"Authorization":"Bearer "+token}
-                self.assertEqual(c.post("/api/users",headers=headers,json={"username":"friend","password":"another-long-password","role":"player"}).status_code,200)
-                f=c.post("/api/login",json={"username":"friend","password":"another-long-password"}).json()["token"]
+                self.assertEqual(c.post("/api/users",headers=headers,json={"username":"friend","password":"another-password","role":"player"}).status_code,200)
+                f=c.post("/api/login",json={"username":"friend","password":"another-password"}).json()["token"]
                 self.assertEqual(c.get("/api/status",headers={"Authorization":"Bearer "+f}).status_code,200)
                 room=c.post("/api/rooms",headers=headers).json()["id"]
                 lease=c.post(f"/api/rooms/{room}/claim",headers=headers,json={}).json()

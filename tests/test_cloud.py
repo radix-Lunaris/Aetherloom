@@ -11,7 +11,7 @@ class CloudTests(unittest.TestCase):
     def test_world_roundtrip_and_candidate_requires_idle_approval(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);app=create_app(root/'server')
-            for name,role in [('owner','player'),('friend','player'),('global-admin','admin')]:add_user(app.state.store,name,'123456',role)
+            for name,role in [('owner','player'),('friend','player'),('globaladmin','admin')]:add_user(app.state.store,name,'123456',role)
             with TestClient(app) as client:
                 def api_for(name):
                     token=client.post('/api/login',json={'username':name,'password':'123456'}).json()['token']
@@ -23,7 +23,7 @@ class CloudTests(unittest.TestCase):
                         if result.status_code>=400:raise ValueError(str(result.status_code)+': '+result.text)
                         return result.content if raw else result.json()
                     return api
-                owner,friend,admin=map(api_for,('owner','friend','global-admin'))
+                owner,friend,admin=map(api_for,('owner','friend','globaladmin'))
                 room=owner('/api/rooms',{'name':'one world','world':'world'})['id'];base='/api/rooms/'+room
                 friend(base+'/join',{})
                 world=root/'world';world.mkdir();(world/'level.dat').write_bytes(b'saved-fixture')

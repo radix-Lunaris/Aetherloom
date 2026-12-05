@@ -1,13 +1,15 @@
 """Personal profiles and one-time desktop-to-panel handoff."""
 import hashlib
-import hmac
 import re
 import secrets
 import time
 
 from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from .management import ACCOUNT_ENABLED, account_directory_level, audit, check_change_budget, password_hash
+from .management import (
+    ACCOUNT_ENABLED, account_directory_level, audit, consume_changes, current_actor,
+    password_hash, password_matches, remaining_changes,
+)
 
 AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
 
@@ -49,9 +51,11 @@ def personal(store, user):
     with store.connect() as c:
         row = c.execute("SELECT nickname,email,avatar FROM personal_profiles WHERE actor=?", (user["name"],)).fetchone()
         directory_access=account_directory_level(c,user)
+        remaining=remaining_changes(c,user)
     profile = dict(row) if row else dict(nickname="", email="")
     profile["avatar"] = avatar_for_role(user["role"], profile.get("avatar"))
-    return {"name":user["name"], "role":user["role"], "directory_access":directory_access, **profile}
+    return {"name":user["name"],"role":user["role"],"directory_access":directory_access,
+            "changes_remaining":remaining,**profile}
 
 
 def install(app, store, authenticated, panel):
@@ -63,13 +67,21 @@ def install(app, store, authenticated, panel):
     @app.put("/api/me/profile")
     def profile(body: Profile, user=Depends(authenticated)):
         name, email = body.nickname.strip(), body.email.strip()
-        allowed = (*AVATARS[1:], "root") if user["role"] == "root" else AVATARS
-        if any(ord(char) < 32 for char in name) or body.avatar not in allowed:
+        if any(ord(char)<32 for char in name):
             raise ValueError("昵称或头像无效")
         if email and (not re.fullmatch(r"[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+", email) or ".." in email):
             raise ValueError("请输入有效的邮箱地址")
         with store.connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            user=current_actor(c,user)
+            allowed=(*AVATARS[1:],"root") if user["role"]=="root" else AVATARS
+            if body.avatar not in allowed:
+                raise ValueError("昵称或头像无效")
+            before=c.execute("SELECT nickname,avatar FROM personal_profiles WHERE actor=?",(user["name"],)).fetchone()
+            old_nickname=(before["nickname"] or "") if before else ""
+            old_avatar=avatar_for_role(user["role"],before["avatar"] if before else None)
+            kinds=tuple(kind for kind,changed in (("name",name!=old_nickname),("avatar",body.avatar!=old_avatar)) if changed)
+            consume_changes(c,user,*kinds)
             c.execute("DELETE FROM personal_profiles WHERE actor=?", (user["name"],))
             c.execute("INSERT INTO personal_profiles VALUES (?,?,?,?)", (user["name"], name, email, body.avatar))
             audit(c, user["name"], "profile_updated", user["name"])
@@ -77,23 +89,20 @@ def install(app, store, authenticated, panel):
 
     @app.post("/api/me/password")
     def change_password(body: PasswordChange, user=Depends(authenticated)):
-        salt, hashed = password_hash(body.password)
         with store.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            row = c.execute("SELECT salt,digest FROM accounts WHERE name=?", (user["name"],)).fetchone()
-            check = hashlib.pbkdf2_hmac("sha256", body.current_password.encode(), bytes.fromhex(row["salt"]), 200000).hex()
-            if not hmac.compare_digest(check, row["digest"]):
-                raise HTTPException(403, "当前密码不正确")
-            if user["role"] not in ("root", "admin"):
-                current,month,changes = check_change_budget(c,user["name"],1)
-                if current:
-                    c.execute("UPDATE account_settings SET month=?,changes=? WHERE name=?", (month,changes+1,user["name"]))
-                else:
-                    c.execute("INSERT INTO account_settings(name,disabled,month,changes) VALUES (?,0,?,1)", (user["name"],month))
+            user=current_actor(c,user)
+            row=c.execute("SELECT salt,digest FROM accounts WHERE name=?",(user["name"],)).fetchone()
+            if not password_matches(body.current_password,row):
+                raise HTTPException(403,"当前密码不正确")
+            if body.password==body.current_password:
+                return {"ok":True,"changed":False}
+            salt,hashed=password_hash(body.password,root=user["role"]=="root")
+            consume_changes(c,user,"password")
             c.execute("UPDATE accounts SET salt=?,digest=? WHERE name=?", (salt, hashed, user["name"]))
             c.execute("DELETE FROM sessions WHERE actor=?", (user["name"],))
-            audit(c, user["name"], "change_password", user["name"])
-        return {"ok": True}
+            audit(c,user["name"],"change_password",user["name"])
+        return {"ok":True,"changed":True}
 
     if not panel:
         return

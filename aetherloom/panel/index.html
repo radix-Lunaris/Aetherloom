@@ -13,7 +13,7 @@
     <header class="login-header"><a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a><button id="appearance" type="button" aria-label="切换界面主题"></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select></header>
     <main class="login-main">
       <section class="login-story" aria-label="产品介绍"><span class="live-kicker"><i></i>SELF-HOSTED CONTROL</span><h1>你的世界，<br><span>由你掌握。</span></h1><p>账号、房间与权威存档，都在自己的服务器。<br>清晰的控制，从这一刻开始。</p><div class="login-features"><span>加密连接</span><span>持久世界</span><span>独立身份</span></div><div class="login-art" aria-hidden="true"><canvas class="point-field"></canvas><div class="field-corner"></div></div></section>
-      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.0.9</span><span data-icp></span></footer></section>
+      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><div id="panel-login-error" class="panel-login-error" role="alert" hidden></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.2.1</span><span data-icp></span></footer></section>
     </main>
   </div>
 
@@ -36,7 +36,13 @@
 
       <section id="view-settings" class="view" hidden aria-labelledby="settings-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PANEL SETTINGS</span><h1 id="settings-title">面板设置</h1><p>HTTPS 入口、会话和页面授权。</p></div></div><div class="settings-grid"><form id="panel-entry" class="surface create-card reveal"><h2>HTTPS 入口</h2><div class="field"><label for="panel-address">监听地址</label><input id="panel-address" required></div><div class="field"><label for="panel-domain">HTTPS 域名</label><input id="panel-domain" required></div><div class="field"><label for="panel-port">监听端口</label><input type="number" min="1024" max="65535" id="panel-port" required></div><div class="field"><label for="panel-path">安全路径</label><input id="panel-path" pattern="[a-zA-Z0-9]{16}" maxlength="16" required></div><div class="field"><label for="panel-icp">ICP备案号</label><input id="panel-icp" maxlength="80"></div><div class="field"><label for="panel-session_seconds">网页登录有效时长（秒）</label><input type="number" id="panel-session_seconds" min="1" max="2592000" required></div><button class="primary" type="submit">保存并重启面板</button></form><section id="panel-grants" class="surface create-card reveal" hidden><h2>页面授权</h2><div id="grant-rows"></div></section></div></section>
 
-      <section id="view-profile" class="view" hidden aria-labelledby="profile-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNT CENTER</span><h1 id="profile-title">用户中心</h1><p>个人资料、头像与登录密码。</p></div></div><div class="settings-grid"><form id="personal-form" class="surface create-card reveal"><h2>个人资料</h2><div class="field"><label>昵称<input id="profile-name" maxlength="32"></label></div><div class="field"><label>邮箱<input type="email" id="profile-email" maxlength="254"></label></div><fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form><form id="password-form" class="surface create-card reveal"><h2>更改密码</h2><div class="field"><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label></div><div class="field"><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label></div><button class="primary">更改密码</button></form></div></section>
+      <section id="view-profile" class="view" hidden aria-labelledby="profile-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNT CENTER</span><h1 id="profile-title">用户中心</h1><p>个人资料、头像与登录密码。</p></div></div><div id="profile-change-budget" class="profile-change-budget" hidden></div><div class="settings-grid"><form id="personal-form" class="surface create-card reveal"><h2>个人资料</h2><div class="field"><label>昵称<input id="profile-name" maxlength="32"></label></div><div class="field"><label>邮箱<input type="email" id="profile-email" maxlength="254"></label></div><fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form><form id="password-form" class="surface create-card reveal"><h2>更改密码</h2><div class="field"><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label></div><div class="field"><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label></div><button class="primary">更改密码</button></form>
+        <form id="username-form" class="surface create-card reveal" hidden>
+          <h2>更改登录用户名</h2>
+          <div class="field"><label for="profile-username">登录用户名</label><input id="profile-username" required maxlength="32" autocomplete="username"></div>
+          <p class="muted">用户名和昵称共用每月名字修改次数。</p>
+          <button class="primary" type="submit">保存用户名</button>
+        </form></div></section>
 
       <section id="view-accounts" class="view" hidden aria-labelledby="accounts-title">
         <div class="page-heading reveal">
@@ -45,7 +51,15 @@
         </div>
         <div id="accounts-grid" class="accounts-grid">
           <section id="account-directory" class="surface table-surface reveal" hidden>
-            <div class="section-heading table-heading"><div><h2>服务器账号</h2><p id="account-activity-hint" class="muted">登录记录从 1.2.0 开始统计。</p></div></div>
+            <div class="section-heading table-heading account-directory-heading">
+              <div><h2>服务器账号</h2><p id="account-activity-hint" class="muted">登录记录从 1.2.1 开始统计。</p></div>
+              <div id="account-search-box" class="account-search">
+                <label class="sr-only" for="account-search">搜索账号</label>
+                <input id="account-search" type="search" role="combobox" placeholder="搜索账号或昵称" autocomplete="off"
+                       aria-autocomplete="list" aria-expanded="false" aria-controls="account-search-results">
+                <div id="account-search-results" class="account-search-results" role="listbox" aria-label="账号搜索结果" hidden></div>
+              </div>
+            </div>
             <div class="table-wrap"><table class="account-table"><thead><tr><th>账号</th><th>服务器角色</th><th>账号状态</th><th data-account-detail>在线状态</th><th data-account-detail>登录次数</th><th data-account-detail>最后登录</th><th data-account-detail>最后 IP</th><th data-account-detail>创建时间</th><th data-account-detail>创建者</th><th id="account-action-heading">操作</th></tr></thead><tbody id="users"></tbody></table></div>
           </section>
           <section id="create-account-card" class="surface create-card reveal">
@@ -56,8 +70,8 @@
             <p class="muted" id="create-account-hint">需要管理员权限才能创建账号。</p>
             <form id="create-user">
               <fieldset id="create-fields" disabled>
-                <div class="field"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"></div>
-                <div class="field"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"></div>
+                <div class="field"><label for="new-name">账号名称</label><input id="new-name" placeholder="英文字母、数字或 !！@#￥%&amp;*" required minlength="1" maxlength="32" autocomplete="off"></div>
+                <div class="field"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="6至20位" required minlength="6" maxlength="20" autocomplete="new-password"></div>
               </fieldset>
               <div class="field"><span class="role-field-label">服务器角色</span><div id="new-role-slot"></div></div>
               <p id="create-role-hint" class="muted" hidden>只有 Root 可以创建管理员。</p>
@@ -68,7 +82,7 @@
         </div>
       </section>
     </main>
-    <footer class="workspace-footer"><span>AETHERLOOM / 1.0.9</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.2.1</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>
   <div id="message" class="toast" role="status" aria-live="polite" hidden></div>
 </body></html>

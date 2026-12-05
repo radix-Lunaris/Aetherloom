@@ -66,13 +66,13 @@ class PasswordBudgetRegressionTests(unittest.TestCase):
             statuses = []
             with TestClient(app) as client:
                 current = "password-0"
-                for index in range(1, 5):
+                for index in range(1, 7):
                     token = client.post("/api/login", json={"username": "player", "password": current}).json()["token"]
                     following = f"password-{index}"
                     response = client.post("/api/me/password", headers={"Authorization": "Bearer " + token}, json={"current_password": current, "password": following})
                     statuses.append(response.status_code)
                     current = following
-            self.assertEqual(statuses, [200, 200, 200, 429])
+            self.assertEqual(statuses, [200, 200, 200, 200, 200, 429])
 
     def test_budget_is_shared_in_both_directions(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,17 +80,17 @@ class PasswordBudgetRegressionTests(unittest.TestCase):
             add_user(app.state.store, "player", "password-0", "player")
             with TestClient(app) as client:
                 current = "password-0"
-                for index in (1, 2):
+                for index in (1, 2, 3, 4):
                     token = client.post("/api/login", json={"username": "player", "password": current}).json()["token"]
                     following = f"password-{index}"
                     response = client.patch("/api/me", headers={"Authorization": "Bearer " + token}, json={"password": following})
                     self.assertEqual(response.status_code, 200)
                     current = following
                 token = client.post("/api/login", json={"username": "player", "password": current}).json()["token"]
-                response = client.post("/api/me/password", headers={"Authorization": "Bearer " + token}, json={"current_password": current, "password": "password-3"})
+                response = client.post("/api/me/password", headers={"Authorization": "Bearer " + token}, json={"current_password": current, "password": "password-5"})
                 self.assertEqual(response.status_code, 200)
-                token = client.post("/api/login", json={"username": "player", "password": "password-3"}).json()["token"]
-                response = client.patch("/api/me", headers={"Authorization": "Bearer " + token}, json={"password": "password-4"})
+                token = client.post("/api/login", json={"username": "player", "password": "password-5"}).json()["token"]
+                response = client.patch("/api/me", headers={"Authorization": "Bearer " + token}, json={"password": "password-6"})
                 self.assertEqual(response.status_code, 429)
 
 
