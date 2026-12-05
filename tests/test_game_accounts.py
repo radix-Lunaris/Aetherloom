@@ -69,17 +69,23 @@ class AccountTests(unittest.TestCase):
 
     def test_signed_skin_lookup_uses_provider_uuid_and_rejects_mismatched_payload(self):
         from aetherloom.game_accounts import skin_property
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import padding,rsa
         data = {'profileId': ID, 'textures': {'SKIN': {'url': 'https://littleskin.cn/texture/example'}}}
-        signature = base64.b64encode(b'fixture signature').decode()
+        private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        value = base64.b64encode(json.dumps(data).encode()).decode()
+        signature = base64.b64encode(private.sign(value.encode(),padding.PKCS1v15(),hashes.SHA1())).decode()
+        metadata={'skinDomains':['littleskin.cn'],'signaturePublickey':private.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()}
         def api(path, *, timeout):
             self.assertEqual(path, '/sessionserver/session/minecraft/profile/'+ID+'?unsigned=false')
             self.assertEqual(timeout, 4)
-            value = base64.b64encode(json.dumps(data).encode()).decode()
             return {'id': ID, 'properties': [{'name': 'textures','value': value,'signature': signature}]}
-        texture = skin_property(ID, api)
+        texture = skin_property(ID, api, metadata)
         self.assertTrue(texture.endswith('.'+signature))
         data['profileId'] = uuid.uuid4().hex
-        self.assertIsNone(skin_property(ID, api))
+        value = base64.b64encode(json.dumps(data).encode()).decode()
+        signature = base64.b64encode(private.sign(value.encode(),padding.PKCS1v15(),hashes.SHA1())).decode()
+        self.assertIsNone(skin_property(ID, api, metadata))
 
     def test_game_output_redaction_across_chunks(self):
         class Stream:

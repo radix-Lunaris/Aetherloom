@@ -292,6 +292,7 @@ class PolishedWindow(Window):
         self.editor=None
         self.avatar_cache={}
         self.face_loading=set()
+        self.face_retry={}
         self.glass_jobs={}
         self.glass_images={}
         self.last_current=None
@@ -448,12 +449,19 @@ class PolishedWindow(Window):
         return self.avatar_cache[key]
     def fetch_face(self,identity,role):
         skin=role.get("skin")
-        if not skin or skin in self.controller.faces or skin in self.face_loading:return
+        if not skin or skin in self.face_loading or time.monotonic()<self.face_retry.get(skin,0):return
         self.face_loading.add(skin)
-        def done(_):
+        def load():
+            try:
+                return self.controller._face({"id":identity})
+            finally:
+                self.face_loading.discard(skin)
+                self.face_retry[skin]=time.monotonic()+30
+        def done(value):
+            if value is not None:self.face_retry.pop(skin,None)
             self.signatures.pop("roles",None)
             self.last_current=None
-        self.call(lambda:self.controller._face({"id":identity}),done)
+        self.call(load,done)
 
     def render_roles(self,roles):
         if not hasattr(self,"home"):

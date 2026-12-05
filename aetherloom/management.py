@@ -41,6 +41,16 @@ def password_hash(password):
     return salt.hex(), hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 200000).hex()
 
 
+def check_change_budget(c,target,edits=1):
+    """Apply the shared monthly self-service rename/password budget in one place."""
+    current = c.execute('SELECT * FROM account_settings WHERE name=?', (target,)).fetchone()
+    month = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')
+    changes = current['changes'] if current and current['month'] == month else 0
+    if changes + edits > 3:
+        raise HTTPException(429, '每个自然月改名和改密合计最多3次')
+    return current,month,changes
+
+
 def edit_account(store, actor, target, body, delete=False):
     with store.connect() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -59,12 +69,13 @@ def edit_account(store, actor, target, body, delete=False):
             raise HTTPException(403, '无权执行该操作')
         if 'role' in body and (actor['role'] != 'root' or body['role'] not in ('admin', 'player')):
             raise HTTPException(403, '只有root可以变更admin/player权限组')
-        current = c.execute('SELECT * FROM account_settings WHERE name=?', (target,)).fetchone()
-        month = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')
-        changes = current['changes'] if current and current['month'] == month else 0
         edits = int('username' in body and body['username'] != target) + int('password' in body)
-        if not privileged and changes + edits > 3:
-            raise HTTPException(429, '每个自然月改名和改密合计最多3次')
+        if privileged:
+            current = c.execute('SELECT * FROM account_settings WHERE name=?', (target,)).fetchone()
+            month = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')
+            changes = current['changes'] if current and current['month'] == month else 0
+        else:
+            current,month,changes = check_change_budget(c,target,edits)
         if delete:
             if row['role']=='admin':
                 admins=c.execute("SELECT a.name FROM accounts a LEFT JOIN account_settings s ON s.name=a.name WHERE a.role IN ('root','admin') AND COALESCE(s.disabled,0)=0").fetchall()

@@ -3,6 +3,10 @@ from dataclasses import dataclass,field
 import base64,json,os,re,secrets,threading,urllib.request,urllib.error,uuid
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
 
 ISSUER='https://littleskin.cn/api/yggdrasil'
 
@@ -31,8 +35,41 @@ def skin_metadata():
     return metadata
 
 
-def skin_property(identity, api=request):
+def texture_url(value, domains):
+    """Validate a texture URL against the provider's signed skin domain policy."""
+    if not isinstance(value,str) or not isinstance(domains,list):
+        raise ValueError('LittleSkin图片地址无效')
+    try:
+        uri=urlsplit(value)
+        port=uri.port
+    except ValueError:
+        raise ValueError('LittleSkin图片地址无效') from None
+    host=(uri.hostname or '').rstrip('.').lower()
+    if uri.scheme!='https' or not host or uri.username or uri.password or port not in (None,443) or not uri.path.startswith('/'):
+        raise ValueError('LittleSkin图片地址无效')
+    allowed=False
+    for domain in domains:
+        if not isinstance(domain,str):
+            continue
+        domain=domain.rstrip('.').lower()
+        if domain.startswith('.') and len(host)>len(domain) and host.endswith(domain):
+            allowed=True
+        elif host==domain:
+            allowed=True
+    if not allowed:
+        raise ValueError('LittleSkin图片地址无效')
+    return value
+
+
+def skin_property(identity, api=request, metadata=None):
     identity = uuid.UUID(identity).hex
+    metadata = metadata if metadata is not None else skin_metadata()
+    if not isinstance(metadata.get('skinDomains'),list) or not isinstance(metadata.get('signaturePublickey'),str):
+        raise ValueError('LittleSkin皮肤服务元数据无效')
+    try:
+        public_key=serialization.load_pem_public_key(metadata['signaturePublickey'].encode())
+    except (ValueError,TypeError):
+        raise ValueError('LittleSkin皮肤服务公钥无效') from None
     response = api('/sessionserver/session/minecraft/profile/'+identity+'?unsigned=false', timeout=4)
     if not response or uuid.UUID(response['id']).hex != identity:
         return None
@@ -40,14 +77,17 @@ def skin_property(identity, api=request):
         if entry.get('name') != 'textures':
             continue
         value, signature = entry.get('value'), entry.get('signature')
-        if not (isinstance(value,str) and isinstance(signature,str) and 0 < len(value) <= 8192 and 0 < len(signature) <= 2048):
+        if not (isinstance(value,str) and isinstance(signature,str) and 0 < len(value) <= 8192 and 0 < len(signature) <= 4096):
             continue
         try:
+            signature_bytes=base64.b64decode(signature,validate=True)
+            public_key.verify(signature_bytes,value.encode(),padding.PKCS1v15(),hashes.SHA1())
             textures = json.loads(base64.b64decode(value, validate=True))
-            base64.b64decode(signature, validate=True)
-            if uuid.UUID(textures['profileId']).hex == identity and textures.get('textures',{}).get('SKIN'):
-                return value+'.'+signature
-        except (ValueError, TypeError, KeyError):
+            if uuid.UUID(textures['profileId']).hex != identity:
+                continue
+            texture_url(textures['textures']['SKIN']['url'],metadata['skinDomains'])
+            return value+'.'+signature
+        except (InvalidSignature,ValueError,TypeError,KeyError):
             continue
     return None
 
@@ -63,7 +103,7 @@ class GameAuth:
     uuid:str
     access_token:str=field(repr=False)
     metadata:dict=field(repr=False)
-    issuer:str=ISSUER
+    issuer:str=field(default_factory=lambda:ISSUER)
 
     def __post_init__(self):
         profile({'name':self.name,'id':self.uuid})
@@ -112,10 +152,13 @@ class GameAccounts:
 
     def _add(self,result,selected):
         selected=profile(selected)
-        if result.get('selectedProfile') and profile(result['selectedProfile'])!=selected:raise ValueError('请重新登录以选择其他LittleSkin角色')
-        if not result.get('selectedProfile'):
-            result=self.api('/authserver/refresh',{'accessToken':result['accessToken'],'clientToken':result['clientToken'],'selectedProfile':selected,'requestUser':True})
-        actual=profile(result['selectedProfile'])
+        client_token=result.get('clientToken')
+        if not result.get('accessToken') or not client_token:raise ValueError('LittleSkin返回了无效的游戏授权')
+        if not result.get('selectedProfile') or profile(result['selectedProfile'])!=selected:
+            result=self.api('/authserver/refresh',{'accessToken':result['accessToken'],'clientToken':client_token,'selectedProfile':selected,'requestUser':True})
+        if not result.get('accessToken') or result.get('clientToken')!=client_token:
+            raise ValueError('LittleSkin返回了无效的游戏授权')
+        actual=profile(result.get('selectedProfile') or selected)
         if actual!=selected:raise ValueError('LittleSkin返回的角色与选择不一致')
         with self.lock:
             key=next((k for k,row in self.rows.items() if row['profile']['id']==selected['id']),uuid.uuid4().hex)
@@ -141,7 +184,9 @@ class GameAccounts:
             if current!={'name':expected_name,'id':uuid.UUID(expected_uuid).hex}:raise ValueError('LittleSkin角色与实例绑定不同，请重新绑定，不会按昵称合并玩家数据')
             with self.lock:row=dict(self.rows[key])
             result=self.api('/authserver/refresh',{'accessToken':row['accessToken'],'clientToken':row['clientToken'],'requestUser':True})
-            updated=profile(result['selectedProfile'])
+            if not result.get('accessToken') or result.get('clientToken')!=row['clientToken']:
+                raise ValueError('LittleSkin授权已失效，请重新登录')
+            updated=profile(result.get('selectedProfile') or current)
             if updated['id']!=current['id']:raise ValueError('LittleSkin授权角色UUID发生变化，拒绝启动')
             row.update(accessToken=result['accessToken'],clientToken=result['clientToken'],profile=updated)
             with self.lock:self.rows[key]=row;self.save()

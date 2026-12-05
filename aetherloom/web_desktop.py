@@ -33,6 +33,7 @@ class Desktop:
         setup(self.directory / "logs")
         self.account_file = self.directory / "server-login.bin"
         self.skin_accounts = GameAccounts(self.directory)
+        self.pending_skin = None
         self.window = None
         self.lock = threading.RLock()
         self.job = None
@@ -55,6 +56,7 @@ class Desktop:
         self.versions = []
         self.mod_updates = {}
         self.faces = {}
+        self.face_sources = {}
         if "desktop_roles" not in self.data:
             roles = {key: {"name": name} for key, name in self.data.get("offline_profiles", {}).items()}
             for old in [self.data, *self.data.get("room_bindings", {}).values()]:
@@ -566,22 +568,23 @@ class Desktop:
         key = self.data["desktop_roles"].get(body["id"],{}).get("skin")
         if not key:
             return
-        if key not in self.faces:
-            profile = self.skin_accounts.public(key)
-            signed = skin_property(profile["id"])
-            if not signed:
-                return
+        profile = self.skin_accounts.public(key)
+        signed = skin_property(profile["id"])
+        if not signed:
+            self.faces.pop(key,None)
+            self.face_sources.pop(key,None)
+            return
+        if self.face_sources.get(key)!=signed:
+            self.faces.pop(key,None)
             texture = json.loads(base64.b64decode(signed.split(".",1)[0]))["textures"]["SKIN"]["url"]
-            uri = urlsplit(texture)
-            domains = skin_metadata()["skinDomains"]
-            if uri.scheme!="https" or uri.netloc!=uri.hostname or not any(
-                uri.hostname.endswith(domain) if domain.startswith(".") else uri.hostname==domain for domain in domains):
-                raise ValueError("LittleSkin 图片地址无效")
+            from .game_accounts import texture_url
+            texture = texture_url(texture,skin_metadata()["skinDomains"])
             with build_opener(NoRedirect()).open(Request(texture,headers={"User-Agent":"Aetherloom"}),timeout=8) as source:
                 payload = source.read(1024*1024+1)
             if len(payload)>1024*1024:
                 raise ValueError("LittleSkin 图片过大")
             self.faces[key] = self._image_data(payload,head=True)
+            self.face_sources[key] = signed
         return self.faces[key]
 
     def _worlds(self, _body):
@@ -683,8 +686,12 @@ class Desktop:
         threshold = int(body["threshold"])
         if threshold < 0:
             raise ValueError("清理阈值不能为负")
-        self._work(lambda:clean_copy(world,threshold,report_only=not body.get("copy")),
-                   lambda result:self._note(str(result)))
+        def prune():
+            if not body.get("copy"):
+                return clean_copy(world,threshold,report_only=True)
+            plan = clean_copy(world,threshold)
+            return clean_copy(world,threshold,confirm=plan)
+        self._work(prune,lambda result:self._note(str(result)))
 
     def _file_dir(self, body):
         run = Path(self._binding()["run"])
@@ -756,17 +763,35 @@ class Desktop:
         if not key:
             raise ValueError("请先选择离线角色")
         if body.get("unlink"):
-            self.data["desktop_roles"][key].pop("skin",None)
+            self.pending_skin = None
+            previous = self.data["desktop_roles"][key].pop("skin",None)
+            if previous:
+                self.faces.pop(previous,None)
+                self.face_sources.pop(previous,None)
             self._save()
             return
-        result, roles = self.skin_accounts.login(body["username"],body["password"])
-        if len(roles)>1:
-            selected = next((row for row in roles if row["name"]==body.get("role")),None)
+        if body.get("role"):
+            if not self.pending_skin:
+                raise ValueError("LittleSkin 登录状态已失效，请重新输入账号密码")
+            result, roles = self.pending_skin["result"], self.pending_skin["roles"]
+            selected = next((row for row in roles if row["name"] == body["role"]), None)
             if not selected:
-                raise ValueError("请输入 LittleSkin 角色名："+ "、".join(r["name"] for r in roles))
+                raise ValueError("请选择列表中的有效 LittleSkin 角色")
         else:
+            username, password = body.get("username"), body.get("password")
+            if not isinstance(username,str) or not username.strip() or not isinstance(password,str) or not password:
+                raise ValueError("请输入 LittleSkin 账号和密码")
+            self.pending_skin = None
+            result, roles = self.skin_accounts.login(username.strip(),password)
+            if len(roles) > 1:
+                self.pending_skin = {"result":result,"roles":roles}
+                return {"requires_role":True,"roles":roles}
             selected = roles[0]
-        self.data["desktop_roles"][key]["skin"] = self.skin_accounts.add(result,selected)
+        bound = self.skin_accounts.add(result,selected)
+        self.data["desktop_roles"][key]["skin"] = bound
+        self.faces.pop(bound,None)
+        self.face_sources.pop(bound,None)
+        self.pending_skin = None
         self._save()
 
 

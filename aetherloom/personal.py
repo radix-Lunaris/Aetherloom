@@ -7,7 +7,7 @@ import time
 
 from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from .management import audit, password_hash
+from .management import audit, check_change_budget, password_hash
 
 AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
 
@@ -74,6 +74,12 @@ def install(app, store, authenticated, panel):
             check = hashlib.pbkdf2_hmac("sha256", body.current_password.encode(), bytes.fromhex(row["salt"]), 200000).hex()
             if not hmac.compare_digest(check, row["digest"]):
                 raise HTTPException(403, "当前密码不正确")
+            if user["role"] not in ("root", "admin"):
+                current,month,changes = check_change_budget(c,user["name"],1)
+                if current:
+                    c.execute("UPDATE account_settings SET month=?,changes=? WHERE name=?", (month,changes+1,user["name"]))
+                else:
+                    c.execute("INSERT INTO account_settings(name,disabled,month,changes) VALUES (?,0,?,1)", (user["name"],month))
             c.execute("UPDATE accounts SET salt=?,digest=? WHERE name=?", (salt, hashed, user["name"]))
             c.execute("DELETE FROM sessions WHERE actor=?", (user["name"],))
             audit(c, user["name"], "change_password", user["name"])

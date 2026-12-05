@@ -235,7 +235,15 @@ el("account-menu").onmouseleave=()=>{if(!el("account-menu").matches(":focus-with
 el("login-cancel").onclick=()=>el("login").close();
 el("login-form").onsubmit=e=>{e.preventDefault();const body=bodyOf(e.target);e.target.elements.password.value="";el("login").close();call("login",body);};
 el("roles-form").onsubmit=e=>{e.preventDefault();call("role",bodyOf(e.target));e.target.reset();};
-el("skin-form").onsubmit=e=>{e.preventDefault();const body=bodyOf(e.target);e.target.elements.password.value="";call("skin",body);};
+el("skin-form").onsubmit=async e=>{
+ e.preventDefault();
+ const body=bodyOf(e.target);e.target.elements.password.value="";
+ const result=await call("skin",body);
+ if(result?.requires_role){
+  const role=prompt("此账号包含多个角色，请输入要绑定的角色名：\n"+result.roles.map(row=>row.name+" · "+row.id).join("\n"),result.roles[0]?.name||"");
+  if(role)await call("skin",{role});
+ }
+};
 el("unlink").onclick=()=>call("skin",{unlink:true});
 el("settings-form").onsubmit=e=>{e.preventDefault();call("settings",bodyOf(e.target));};
 el("settings-form").elements.memory.oninput=e=>el("memory-value").textContent=e.target.value+" MiB";

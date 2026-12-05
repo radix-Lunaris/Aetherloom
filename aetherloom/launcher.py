@@ -8,6 +8,8 @@ from . import __version__
 import uuid
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import getproxies
 
 class LaunchError(ValueError):
     pass
@@ -274,6 +276,24 @@ def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=No
                 target.write_bytes(z.read(entry))
     return [str(java), f"-Xmx{memory}M", *jvm, main_class, *game], run
 
+def java_proxy_arguments():
+    """Forward urllib-compatible proxy settings to authlib/Minecraft without credentials."""
+    result=[]
+    proxies=getproxies()
+    for scheme in ('http','https'):
+        raw=proxies.get(scheme) or proxies.get('http') or proxies.get('all')
+        if not raw:
+            continue
+        uri=urlsplit(raw if '://' in raw else 'http://'+raw)
+        if not uri.hostname:
+            continue
+        result.extend([f'-D{scheme}.proxyHost={uri.hostname}',f'-D{scheme}.proxyPort={uri.port or 80}'])
+    bypass=getproxies().get('no')
+    if bypass:
+        result.append('-Dhttp.nonProxyHosts='+bypass.replace(',','|'))
+    return result
+
+
 def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_config=None, before_start=None, managed=False, game_auth=None,authlib_jar=None, skin_service=None, **kwargs):
     command, run = prepare(*args, game_auth=game_auth,**kwargs)
     environment=None
@@ -295,7 +315,7 @@ def launch(*args, quick_play=None, bridge_file=None, agent_jar=None, agent_confi
         import base64
         issuer, metadata = skin_service
         if not authlib_jar or not Path(authlib_jar).is_file():raise LaunchError('交付包缺少外置登录组件')
-        command[1:1]=['-javaagent:'+java_path(Path(authlib_jar).resolve())+'='+issuer,
+        command[1:1]=java_proxy_arguments()+['-javaagent:'+java_path(Path(authlib_jar).resolve())+'='+issuer,
                       '-Dauthlibinjector.yggdrasil.prefetched='+base64.b64encode(json.dumps(metadata).encode()).decode('ascii')]
     if bridge_file or managed:
         command.insert(1,'-Dsharedplayerdata.disable=true')

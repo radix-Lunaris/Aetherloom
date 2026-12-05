@@ -20,7 +20,7 @@ Copy-Item aetherloom/vendor/mcsync/SOURCE.json -Destination (Join-Path $licenses
 Copy-Item aetherloom/vendor/mcsync/LICENSE -Destination (Join-Path $licensesRoot 'MCSync-LICENSE.txt')
 Copy-Item aetherloom/vendor/craftlink/SOURCE.json -Destination (Join-Path $licensesRoot 'CraftLink-SOURCE.json')
 Copy-Item bridge/SOURCE.json -Destination (Join-Path $licensesRoot 'Aetherloom-Bridge-SOURCE.json')
-foreach ($package in @('customtkinter-5.2.2.dist-info','websockets-15.0.1.dist-info','pillow-13.0.0.dist-info','pywebview-6.1.dist-info','pythonnet-3.2.1.dist-info','bottle-0.13.5.dist-info','proxy_tools-0.1.0.dist-info','clr_loader-0.3.1.dist-info','cffi-2.1.1.dist-info','pycparser-3.12.dist-info')) {
+foreach ($package in @('customtkinter-5.2.2.dist-info','websockets-15.0.1.dist-info','pillow-13.0.0.dist-info','pywebview-6.1.dist-info','pythonnet-3.2.1.dist-info','bottle-0.13.5.dist-info','proxy_tools-0.1.0.dist-info','clr_loader-0.3.1.dist-info','cffi-2.1.1.dist-info','pycparser-3.12.dist-info','cryptography-46.0.3.dist-info')) {
     $packageRoot = Join-Path $projectRoot ".venv/Lib/site-packages/$package"
     foreach ($notice in (Get-ChildItem -LiteralPath $packageRoot -Recurse -File | Where-Object { $_.Name -match 'LICENSE|COPYING|METADATA' })) {
         Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $licensesRoot ($package + '-' + $notice.Name))

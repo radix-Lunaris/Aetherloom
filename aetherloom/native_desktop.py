@@ -149,7 +149,11 @@ class Window(ctk.CTk):
         def finish(result):
             if result.get("error"):
                 messagebox.showerror("操作未完成",result["error"],parent=self)
-            elif done:done(result.get("value"))
+                return
+            value=result.get("value")
+            if action=="skin" and isinstance(value,dict) and value.get("requires_role"):
+                self.choose_skin_role(value["roles"])
+            elif done:done(value)
         self.call(lambda:self.controller.invoke(action,payload or {}),finish)
 
     def show(self,name):
@@ -262,6 +266,31 @@ class Window(ctk.CTk):
         if not username:return
         password=simpledialog.askstring("LittleSkin","密码",show="*",parent=self)
         if password:self.invoke("skin",{"username":username,"password":password})
+
+    def choose_skin_role(self,roles):
+        """Complete a multi-profile LittleSkin login without exposing its tokens."""
+        dialog=ctk.CTkToplevel(self)
+        dialog.title("选择 LittleSkin 角色")
+        dialog.geometry("460x235")
+        dialog.transient(self)
+        ctk.CTkLabel(dialog,text="此账号包含多个游戏角色，请选择要绑定的角色：").pack(pady=(22,8),padx=20)
+        choices={row["name"]+" · "+row["id"][:8]:row["name"] for row in roles}
+        menu=ctk.CTkOptionMenu(dialog,values=list(choices))
+        menu.pack(fill="x",padx=24,pady=8)
+        menu.set(next(iter(choices)))
+        row=ctk.CTkFrame(dialog,fg_color="transparent")
+        row.pack(fill="x",padx=20,pady=18)
+        def cancel():
+            self.controller.pending_skin=None
+            dialog.destroy()
+        def confirm():
+            selected=choices[menu.get()]
+            dialog.destroy()
+            self.invoke("skin",{"role":selected})
+        Button(row,text="取消",command=cancel).pack(side="left",padx=6)
+        Button(row,text="绑定所选角色",command=confirm).pack(side="right",padx=6)
+        dialog.protocol("WM_DELETE_WINDOW",cancel)
+        dialog.grab_set()
 
     def account_menu(self):
         dialog=ctk.CTkToplevel(self)
