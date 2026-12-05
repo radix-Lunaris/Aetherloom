@@ -1,97 +1,46 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="mark.png"><title>Aetherloom · 控制中心</title>
-<link rel="stylesheet" href="panel.css"><script src="panel.js" defer></script><script src="particle-block.js" defer></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080a10">
+  <link rel="icon" href="mark.png"><title>Aetherloom · 控制中心</title>
+  <link rel="stylesheet" href="panel.css"><script src="panel.js" defer></script><script src="particle-block.js" defer></script>
 </head>
 <body>
-<button id="appearance" type="button" aria-label="切换界面主题"></button>
-<div id="login-section" class="login-shell">
-  <header class="login-header"><a class="brand" href="./"><img class="brand-mark" src="mark.png" alt="">Aetherloom</a></header>
-  <section class="login-art" aria-hidden="true">
-    <canvas class="point-field"></canvas>
-    <div class="field-corner"></div>
-  </section>
-  <section class="login-form-area">
-    <div class="login-card">
-      <h1>登录控制中心</h1>
-      <p class="muted login-subtitle">使用服务器软件账号登录。</p>
-      <form id="login">
-        <label for="username">软件账号</label>
-        <input id="username" autocomplete="username" required maxlength="32">
-        <label for="password">登录密码</label>
-        <div class="password-field">
-          <input id="password" type="password" autocomplete="current-password" required maxlength="1024">
-          <button type="button" id="toggle-password" aria-label="显示密码">显示</button>
-        </div>
-        <button class="primary login-submit" type="submit">登录控制中心 <span aria-hidden="true">→</span></button>
-      </form>
-    </div>
-  </section>
-  <footer class="login-footer">Aetherloom <span data-icp></span><span>v1.0.6</span></footer>
-</div>
+  <div class="ambient" aria-hidden="true"><div class="aurora aurora-one"></div><div class="aurora aurora-two"></div><div class="ambient-grid"></div></div>
 
-<div id="workspace" class="app-shell" hidden>
-  <aside class="sidebar">
-    <a class="brand" href="./"><img class="brand-mark" src="mark.png" alt="">Aetherloom</a>
+  <div id="login-section" class="login-shell">
+    <header class="login-header"><a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a><button id="appearance" type="button" aria-label="切换界面主题"></button></header>
+    <main class="login-main">
+      <section class="login-story" aria-label="产品介绍"><span class="live-kicker"><i></i>SELF-HOSTED CONTROL</span><h1>你的世界，<br><span>由你掌握。</span></h1><p>账号、房间与权威存档，都在自己的服务器。<br>清晰的控制，从这一刻开始。</p><div class="login-features"><span>加密连接</span><span>持久世界</span><span>独立身份</span></div><div class="login-art" aria-hidden="true"><canvas class="point-field"></canvas><div class="field-corner"></div></div></section>
+      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.0.6</span><span data-icp></span></footer></section>
+    </main>
+  </div>
 
-    <nav aria-label="主导航">
-      <button type="button" class="nav-item active" data-view="overview">服务器概况</button>
-      <button type="button" class="nav-item" data-view="instances">共享房间</button>
-      <button type="button" class="nav-item" data-view="streams">会话流</button>
-      <button type="button" class="nav-item" data-view="settings" hidden>面板设置</button>
-      <button type="button" class="nav-item" data-view="accounts">账号管理</button>
-    </nav>
-  </aside>
+  <div id="workspace" class="app-shell" hidden>
+    <header class="app-header">
+      <a class="brand" href="./" aria-label="Aetherloom 控制中心"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a>
+      <nav class="primary-nav" aria-label="主导航"><button type="button" class="nav-item active" data-view="overview">概览</button><button type="button" class="nav-item" data-view="instances">共享房间</button><button type="button" class="nav-item" data-view="streams">会话流</button><button type="button" class="nav-item" data-view="accounts">账号</button></nav>
+      <div class="header-actions"><span class="connection"><span class="dot"></span><span>已连接</span></span><button type="button" class="header-icon" data-view="preferences" aria-label="打开设置" title="设置">⚙</button><div class="account-menu"><button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button><div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></div>
+      <span id="breadcrumb" class="sr-only">服务器概况</span>
+    </header>
 
-  <main class="main-area">
-    <header class="topbar"><div class="breadcrumb">控制中心 <span>/</span> <strong id="breadcrumb">服务器概况</strong></div><span class="connection"><span class="dot"></span> 已连接</span><div class="account-menu">
-    <button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button>
-    <div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></header>
-    <section id="view-overview" class="view">
-      <div class="page-heading overview-heading">
-        <div><h1>服务器概况</h1><p class="muted">资源用量、共享世界与账号</p></div>
-        <canvas class="point-field" aria-hidden="true"></canvas>
-      </div>
-      <div id="metrics" class="metric-grid"></div>
-      <div class="overview-grid">
-        <section class="surface resource-card"><div class="section-heading"><h2>资源状态</h2></div><div class="resource-line"><span>磁盘使用</span><strong id="disk-label">—</strong></div><progress id="disk-progress" max="100" value="0"></progress><div class="resource-line"><span>物理内存使用</span><strong id="memory-label">—</strong></div><progress id="memory-progress" max="100" value="0"></progress><div class="resource-bottom"><span>CPU 核心 <strong id="cpu-count">—</strong></span><span>系统负载 <strong id="load-average">—</strong></span></div><p class="resource-note">内存为宿主机指标；负载为最近 1 分钟平均值。</p></section>
-        <section class="surface service-card"><div class="section-heading"><h2>服务信息</h2><span class="status-tag">运行中</span></div><dl><div><dt>控制服务</dt><dd>Aetherloom API</dd></div><div><dt>版本</dt><dd id="service-version">—</dd></div><div><dt>连接方式</dt><dd>HTTPS</dd></div><div><dt>最后刷新</dt><dd id="updated">—</dd></div></dl></section>
-      </div>
-    </section>
+    <main class="main-area">
+      <section id="view-overview" class="view" aria-labelledby="overview-title"><div class="overview-hero reveal"><div><span class="live-kicker"><i></i>SERVER OVERVIEW</span><h1 id="overview-title">一切尽在掌握。</h1><p>资源、世界与旅人，清晰可见。</p></div><div class="hero-status"><span class="status-dot"></span>服务运行正常</div><canvas class="point-field" aria-hidden="true"></canvas></div><div id="metrics" class="metric-grid"></div><div class="overview-grid"><section class="surface resource-card reveal"><div class="section-heading"><div><span class="section-index">RESOURCE / LIVE</span><h2>服务器资源</h2></div><span class="badge">实时快照</span></div><div class="resource-item"><div class="resource-line"><span>磁盘使用</span><strong id="disk-label">—</strong></div><progress id="disk-progress" max="100" value="0" aria-label="磁盘使用率"></progress></div><div class="resource-item"><div class="resource-line"><span>物理内存使用</span><strong id="memory-label">—</strong></div><progress id="memory-progress" max="100" value="0" aria-label="内存使用率"></progress></div><div class="resource-bottom"><div><span>CPU 核心</span><strong id="cpu-count">—</strong><small>PROCESSORS</small></div><div><span>系统负载</span><strong id="load-average">—</strong><small>1 MIN AVERAGE</small></div></div><p class="resource-note">内存为宿主机指标；负载为最近 1 分钟平均值。</p></section><section class="surface quick-actions reveal"><div class="section-heading"><div><span class="section-index">QUICK ACTIONS</span><h2>接下来做什么？</h2></div></div><button type="button" data-view="instances"><span class="quick-icon">▦</span><span><strong>查看共享房间</strong><small>Host、状态与恢复审批</small></span><span>→</span></button><button type="button" data-view="streams"><span class="quick-icon">⌁</span><span><strong>检查会话流</strong><small>连接路径与实时状态</small></span><span>→</span></button><button type="button" data-view="accounts"><span class="quick-icon mint">◎</span><span><strong>邀请一位旅人</strong><small>创建独立的软件账号</small></span><span>→</span></button><div class="quick-settings"><span>ⓘ</span><p>服务版本、连接信息与界面偏好已移至右上角设置。</p></div></section></div></section>
 
-    <section id="view-instances" class="view" hidden>
-      <div class="page-heading"><div><h1>共享房间</h1><p class="muted">查看房间状态、当前 Host 和恢复候选。</p></div><span class="count-badge" id="room-count">0 个实例</span></div>
-      <section class="surface table-surface"><div class="table-wrap"><table><thead><tr><th>共享房间</th><th>游戏环境</th><th>所有者</th><th>当前 Host</th><th>状态</th><th>代次</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div></section>
-    </section>
+      <section id="view-instances" class="view" hidden aria-labelledby="instances-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>SHARED ROOMS</span><h1 id="instances-title">共享房间</h1><p>查看房间状态、当前 Host 和恢复候选。</p></div><span class="count-badge badge accent" id="room-count">0 个实例</span></div><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ROOM DIRECTORY</span><h2>世界目录</h2></div></div><div class="table-wrap"><table><thead><tr><th>共享房间</th><th>游戏环境</th><th>所有者</th><th>当前 Host</th><th>状态</th><th>代次</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div></section></section>
 
-    <section id="view-streams" class="view" hidden><div class="page-heading"><h1>会话流</h1></div>
-      <input id="stream-filter" placeholder="筛选房间、玩家、路径或阶段" aria-label="筛选会话流">
-      <div class="surface table-surface table-wrap"><table><thead><tr><th>房间</th><th>Host</th><th>玩家</th><th>代次</th><th>通道</th><th>实际路径</th><th>操作</th></tr></thead><tbody id="streams"></tbody></table></div></section>
-    <section id="view-settings" class="view" hidden><div class="page-heading"><h1>面板设置</h1></div>
-    <div class="settings-grid"><form id="panel-entry" class="surface create-card"><h2>HTTPS 入口</h2>
-      <label for="panel-address">监听地址</label><input id="panel-address" required>
-      <label for="panel-domain">HTTPS 域名</label><input id="panel-domain" required>
-      <label for="panel-port">监听端口</label><input type="number" min="1024" max="65535" id="panel-port" required>
-      <label for="panel-path">安全路径</label><input id="panel-path" pattern="[a-zA-Z0-9]{16}" maxlength="16" required>
-      <label for="panel-icp">ICP备案号</label><input id="panel-icp" maxlength="80">
-      <label for="panel-session_seconds">网页登录有效时长（秒）</label><input type="number" id="panel-session_seconds" min="1" max="2592000" required>
-      <button class="primary" type="submit">保存并重启面板</button></form>
-      <section id="panel-grants" class="surface create-card" hidden><h2>页面授权</h2><div id="grant-rows"></div></section></div></section>
-    <section id="view-profile" class="view" hidden><div class="page-heading"><h1>用户中心</h1></div><div class="settings-grid">
-      <form id="personal-form" class="surface create-card"><h2>个人资料</h2><label>昵称<input id="profile-name" maxlength="32"></label><label>邮箱<input type="email" id="profile-email" maxlength="254"></label>
-      <fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form>
-      <form id="password-form" class="surface create-card"><h2>更改密码</h2><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label><button class="primary">更改密码</button></form></div></section>
-    <section id="view-accounts" class="view" hidden>
-      <div class="page-heading"><div><h1>账号管理</h1><p class="muted">创建账号、分配角色或停用访问。</p></div><span class="count-badge" id="account-count">0 个账号</span></div>
-      <div class="accounts-grid">
-        <section class="surface table-surface"><div class="section-heading"><h2>服务器账号</h2><span class="tiny-label">软件登录身份</span></div><div class="table-wrap"><table><thead><tr><th>账号</th><th>服务器角色</th><th>停用</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div></section>
-        <section class="surface create-card"><h2>创建账号</h2><p class="muted">密码通过安全渠道交给使用者。</p><form id="create-user"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"><label for="new-role">服务器角色</label><select id="new-role"><option value="player">Player · 普通账号</option><option id="admin-option" value="admin">Admin · 服务器管理员</option></select><button class="primary" type="submit">创建账号 <span>+</span></button></form><p class="permission-note">实例所有者、实例管理员和 Host 为独立身份，不由服务器角色直接替代。</p></section>
-      </div>
-    </section>
-    <footer class="workspace-footer">Aetherloom <span><span id="icp-footer" data-icp></span></span></footer>
-  </main>
-</div>
-<div id="message" class="toast" role="status" aria-live="polite" hidden></div>
+      <section id="view-streams" class="view" hidden aria-labelledby="streams-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>LIVE STREAMS</span><h1 id="streams-title">会话流</h1><p>查看每个连接的通道与实际路径。</p></div></div><div class="surface table-surface reveal"><div class="table-heading"><input id="stream-filter" class="input" placeholder="筛选房间、玩家、路径或阶段" aria-label="筛选会话流"></div><div class="table-wrap"><table><thead><tr><th>房间</th><th>Host</th><th>玩家</th><th>代次</th><th>通道</th><th>实际路径</th><th>操作</th></tr></thead><tbody id="streams"></tbody></table></div></div></section>
+
+      <section id="view-preferences" class="view" hidden aria-labelledby="preferences-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PREFERENCES</span><h1 id="preferences-title">设置</h1><p>界面偏好、服务信息与面板管理。</p></div></div><div class="settings-grid"><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">INTERFACE</span><h2>界面偏好</h2></div></div><div class="preference-row"><div><strong>界面主题</strong><p>跟随系统，或固定亮色、暗色。</p></div><div id="appearance-slot"></div></div><div class="preference-row"><div><strong>当前账号</strong><p>管理个人资料、头像与登录密码。</p></div><button class="secondary" type="button" data-view="profile">进入用户中心 →</button></div></section><section class="surface service-card reveal"><div class="section-heading"><div><span class="section-index">SERVICE</span><h2>服务信息</h2></div><span class="badge success"><span class="status-dot"></span>运行中</span></div><dl><div><dt>控制服务</dt><dd>Aetherloom API</dd></div><div><dt>版本</dt><dd id="service-version">—</dd></div><div><dt>连接方式</dt><dd>HTTPS</dd></div><div><dt>最后刷新</dt><dd id="updated">—</dd></div></dl></section><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">ADMINISTRATION</span><h2>面板管理</h2></div></div><p class="muted">配置 HTTPS 入口、安全路径、会话有效期与页面授权。</p><button class="secondary" type="button" data-view="settings" hidden>打开面板设置 →</button></section></div></section>
+
+      <section id="view-settings" class="view" hidden aria-labelledby="settings-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PANEL SETTINGS</span><h1 id="settings-title">面板设置</h1><p>HTTPS 入口、会话和页面授权。</p></div></div><div class="settings-grid"><form id="panel-entry" class="surface create-card reveal"><h2>HTTPS 入口</h2><div class="field"><label for="panel-address">监听地址</label><input id="panel-address" required></div><div class="field"><label for="panel-domain">HTTPS 域名</label><input id="panel-domain" required></div><div class="field"><label for="panel-port">监听端口</label><input type="number" min="1024" max="65535" id="panel-port" required></div><div class="field"><label for="panel-path">安全路径</label><input id="panel-path" pattern="[a-zA-Z0-9]{16}" maxlength="16" required></div><div class="field"><label for="panel-icp">ICP备案号</label><input id="panel-icp" maxlength="80"></div><div class="field"><label for="panel-session_seconds">网页登录有效时长（秒）</label><input type="number" id="panel-session_seconds" min="1" max="2592000" required></div><button class="primary" type="submit">保存并重启面板</button></form><section id="panel-grants" class="surface create-card reveal" hidden><h2>页面授权</h2><div id="grant-rows"></div></section></div></section>
+
+      <section id="view-profile" class="view" hidden aria-labelledby="profile-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNT CENTER</span><h1 id="profile-title">用户中心</h1><p>个人资料、头像与登录密码。</p></div></div><div class="settings-grid"><form id="personal-form" class="surface create-card reveal"><h2>个人资料</h2><div class="field"><label>昵称<input id="profile-name" maxlength="32"></label></div><div class="field"><label>邮箱<input type="email" id="profile-email" maxlength="254"></label></div><fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form><form id="password-form" class="surface create-card reveal"><h2>更改密码</h2><div class="field"><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label></div><div class="field"><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label></div><button class="primary">更改密码</button></form></div></section>
+
+      <section id="view-accounts" class="view" hidden aria-labelledby="accounts-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNTS</span><h1 id="accounts-title">账号管理</h1><p>创建账号、分配角色或停用访问。</p></div><span class="count-badge badge accent" id="account-count">0 个账号</span></div><div class="accounts-grid"><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ACCOUNT DIRECTORY</span><h2>服务器账号</h2></div><span class="tiny-label">软件登录身份</span></div><div class="table-wrap"><table><thead><tr><th>账号</th><th>服务器角色</th><th>停用</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div></section><section class="surface create-card reveal"><span class="section-index">NEW IDENTITY</span><h2>邀请一位旅人</h2><p class="muted">密码通过安全渠道交给使用者。</p><form id="create-user"><div class="field"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"></div><div class="field"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"></div><div class="field"><label for="new-role">服务器角色</label><select id="new-role"><option value="player">Player · 普通账号</option><option id="admin-option" value="admin">Admin · 服务器管理员</option></select></div><button class="primary" type="submit">创建账号 <span>+</span></button></form><p class="permission-note">实例所有者、实例管理员和 Host 为独立身份，不由服务器角色直接替代。</p></section></div></section>
+    </main>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.0.6</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+  </div>
+  <div id="message" class="toast" role="status" aria-live="polite" hidden></div>
 </body></html>

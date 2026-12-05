@@ -150,10 +150,11 @@ async function refresh(){
  }finally{refreshing=false;}
 }
 function showView(name){
+ if(name==="preferences")el("appearance-slot").append(el("appearance"));
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
  document.querySelectorAll("[data-view]").forEach(b=>{const active=b.dataset.view===name;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
  if(name==="settings")loadSettings().catch(e=>message(e.message,true));
- el("breadcrumb").textContent=({overview:"服务器概况",instances:"共享房间",streams:"会话流",settings:"面板设置",accounts:"账号管理",profile:"用户中心"})[name];
+ el("breadcrumb").textContent=({overview:"服务器概况",instances:"共享房间",streams:"会话流",preferences:"设置",settings:"面板设置",accounts:"账号管理",profile:"用户中心"})[name];
 }
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
 el("toggle-password").addEventListener("click",()=>{const visible=el("password").type==="password";el("password").type=visible?"text":"password";el("toggle-password").textContent=visible?"隐藏":"显示";el("toggle-password").setAttribute("aria-label",visible?"隐藏密码":"显示密码");});
