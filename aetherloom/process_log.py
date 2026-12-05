@@ -34,7 +34,7 @@ def forge_startup_failure(process):
             text = stream.read().decode("utf-8", errors="replace")
     except OSError:
         return None
-    if "[FATAL]" not in text or not re.search(r"Failed to complete lifecycle event|Crash report saved to", text):
+    if not re.search(r"(?:\[|/)FATAL\]", text) or not re.search(r"Failed to complete lifecycle event|Crash report saved to", text):
         return None
     mixins = re.findall(r"Mixin apply failed ([^:\s]+):", text)
     cause = "，涉及 " + "、".join(sorted(set(mixins))[:3]) if mixins else ""
