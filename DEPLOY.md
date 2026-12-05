@@ -32,7 +32,9 @@ init-root交互输入软件root账号密码，最低6位。已有root不要再�
 
 `server/nginx.conf.template`用于配置47192业务入口与38443面板入口；替换域名、端口和安全路径。生产配置含16位路径，不提交仓库。也可在私有部署profile含api_url/panel_path后，运行 `scripts/render_nginx.py --profile 私有profile.json --output 私有nginx.conf`，默认API47192、面板38443。
 
-Nginx需加载WebSocket Upgrade设置，`/api/relay`与API一起使用47192 TLS。业务入口屏蔽账号管理和审计路由；账号管理从面板安全路径进入，仍须root/admin认证。443全部返回404。
+Nginx 的客户端入口承载 `/api/relay`，并屏蔽账号管理、账号目录和审计路由。账号目录通过面板安全路径访问，服务端按账号的可见范围返回字段。443 全部返回 404。
+
+Nginx 模板和面板入口服务在登录路由用 `$remote_addr` 覆写 `X-Aetherloom-Client-IP`。使用 Docker 时，先检查控制服务只发布到宿主机回环地址，再把实际转发到控制容器的 Docker 网关地址加入 `.env` 的 `AETHERLOOM_TRUSTED_PROXY_IPS`。可用 `docker inspect aetherloom-control-1` 在本机核对容器网络网关，设置后重建控制容器。仅配置可信反代的确切 IP。
 
 安全组及防火墙开放：SSH管理端口、80/TCP、47192/TCP、38443/TCP；P2P发现使用52861/UDP。MySQL3306和后端8765不开放公网。52861映射到control容器，只有HTTPS发出的短时能力凭据才得到端点发现回复；UDP失败时AUTO继续使用中继。
 

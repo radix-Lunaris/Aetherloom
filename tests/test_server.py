@@ -108,6 +108,64 @@ class ServerTests(unittest.TestCase):
                 deleted=client.post("/api/login",json=credentials)
                 self.assertEqual((deleted.status_code,deleted.json()["detail"]),(401,"账号不存在"))
 
+    def test_activity_is_counted_at_password_login_and_root_stays_first(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory,patch.dict("os.environ",{"AETHERLOOM_TRUSTED_PROXY_IPS":"172.18.0.1"}):
+            app=create_app(directory)
+            store=app.state.store
+            add_user(store,"zzzroot","root-password","root")
+            def credentials(name):return {"username":name,"password":"root-password"}
+            def login(client,name,headers=None):
+                token=client.post("/api/login",json=credentials(name),headers=headers).json()["token"]
+                return {"Authorization":"Bearer "+token}
+            with TestClient(app,client=("172.18.0.1",12345)) as proxy,TestClient(app,client=("198.51.100.7",12345)) as direct:
+                root=login(proxy,"zzzroot",{"X-Aetherloom-Client-IP":"203.0.113.9"})
+                proxy.post("/api/users",headers=root,json={**credentials("alpha"),"role":"player"}).raise_for_status()
+                first=login(proxy,"alpha",{"X-Aetherloom-Client-IP":"2001:db8::9"})
+                logged=proxy.get("/api/users",headers=root).json()
+                self.assertEqual([item["name"] for item in logged],["zzzroot","alpha"])
+                row=logged[1]
+                self.assertTrue(row["online"])
+                self.assertEqual((row["created_by"],row["login_count"],row["last_ip"]),("zzzroot",1,"2001:db8::9"))
+                self.assertIsInstance(row["created_at"],int)
+                self.assertIsInstance(row["last_login"],int)
+                proxy.post("/api/login",json={**credentials("alpha"),"password":"bad"})
+                second=login(direct,"alpha",{"X-Aetherloom-Client-IP":"192.0.2.1"})
+                proxy.post("/api/logout",headers=first).raise_for_status()
+                row=proxy.get("/api/users",headers=root).json()[1]
+                self.assertTrue(row["online"])
+                self.assertEqual((row["login_count"],row["last_ip"]),(2,"198.51.100.7"))
+                proxy.post("/api/logout",headers=second).raise_for_status()
+                self.assertFalse(proxy.get("/api/users",headers=root).json()[1]["online"])
+                direct.headers.clear()
+                login(direct,"alpha")
+                monitor=app.state.session_presence
+                mark=monitor.clock()
+                monitor.clock=lambda:mark+monitor.ttl+1
+                self.assertFalse(proxy.get("/api/users",headers=root).json()[1]["online"])
+                proxy.patch("/api/users/alpha",headers=root,json={"username":"beta"}).raise_for_status()
+                renamed=proxy.get("/api/users",headers=root).json()[1]
+                self.assertEqual((renamed["name"],renamed["login_count"],renamed["created_by"]),("beta",3,"zzzroot"))
+
+    def test_account_creation_backfills_only_supported_audit_history(self):
+        from aetherloom.management import audit, backfill_activity
+        with tempfile.TemporaryDirectory() as directory:
+            store=create_app(directory).state.store
+            add_user(store,"legacy","a-password","player")
+            add_user(store,"renamed","a-password","player")
+            with store.connect() as db:
+                db.execute("DELETE FROM account_activity")
+                audit(db,"operator","create_user","original")
+                audit(db,"operator","edit_user","original",{"new_name":"renamed"})
+            backfill_activity(store)
+            with store.connect() as db:
+                rows={r["name"]:r for r in db.execute("SELECT * FROM account_activity").fetchall()}
+            self.assertIsNone(rows["legacy"]["created_at"])
+            self.assertIsNone(rows["legacy"]["created_by"])
+            self.assertEqual(rows["legacy"]["login_count"],0)
+            self.assertEqual(rows["renamed"]["created_by"],"operator")
+            self.assertIsInstance(rows["renamed"]["created_at"],int)
+
     def test_root_avatar_is_default_and_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
             app=create_app(directory)

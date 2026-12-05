@@ -28,10 +28,14 @@ class PanelTests(unittest.TestCase):
                 r=c.post('/api/login',json={'username':'root','password':'a-panel-root-password'}).json()
                 result=c.get('/api/users',headers={'Authorization':'Bearer '+r['token']})
                 self.assertEqual(result.status_code,200)
-                self.assertEqual(set(result.json()[0]),{'name','role','disabled','nickname','avatar','ban_expires_at','ban_reason'})
+                self.assertEqual(result.json()[0]["role"],"root")
+                self.assertTrue({"online","login_count","last_login","last_ip","created_at","created_by"}<=set(result.json()[0]))
                 player={"Authorization":"Bearer "+p["token"]}
                 root={"Authorization":"Bearer "+r["token"]}
                 body={"username":"forbidden","password":"a-test-password","role":"player"}
+                directory=c.get("/api/account-directory",headers=player).json()
+                self.assertEqual([row["name"] for row in directory],["root","player"])
+                self.assertEqual(set(directory[0]),{"name","role","nickname","avatar","disabled"})
                 self.assertEqual(c.post("/api/users",headers=player,json=body).status_code,404)
                 self.assertEqual(c.patch("/api/users/player",headers=player,json={"role":"admin"}).status_code,404)
                 self.assertEqual(c.delete("/api/users/player",headers=player).status_code,404)
@@ -43,6 +47,37 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(c.get("/api/users",headers=player).status_code,404)
                 for _ in range(10):self.assertEqual(c.post('/api/login',json={'username':'nobody','password':'wrong'}).status_code,401)
                 self.assertEqual(c.post('/api/login',json={'username':'nobody','password':'wrong'}).status_code,429)
+
+    def test_player_directory_scopes_do_not_grant_account_management(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app=create_app(directory)
+            add_user(app.state.store,"zzroot","root-password","root")
+            with TestClient(app,client=("198.51.100.3",12345)) as client:
+                def login(name,password):
+                    token=client.post("/api/login",json={"username":name,"password":password}).json()["token"]
+                    return {"Authorization":"Bearer "+token}
+                root=login("zzroot","root-password")
+                for level in ("hidden","basic","detailed"):
+                    client.post("/api/users",headers=root,json={"username":level,"password":"player-password",
+                                "role":"player","directory_access":level}).raise_for_status()
+                self.assertEqual(client.post("/api/users",headers=root,json={"username":"badadmin","password":"admin-password",
+                                "role":"admin","directory_access":"basic"}).status_code,400)
+                hidden,basic,detailed=(login(level,"player-password") for level in ("hidden","basic","detailed"))
+                self.assertEqual(client.get("/api/me",headers=hidden).json()["directory_access"],"hidden")
+                self.assertEqual(client.get("/api/account-directory",headers=hidden).status_code,404)
+                public=client.get("/api/account-directory",headers=basic).json()
+                self.assertEqual([row["name"] for row in public],["zzroot","basic","detailed","hidden"])
+                self.assertEqual(set(public[0]),{"name","role","nickname","avatar","disabled"})
+                private=client.get("/api/account-directory",headers=detailed).json()
+                self.assertEqual((private[0]["name"],private[0]["last_ip"]),("zzroot","198.51.100.3"))
+                self.assertNotIn("directory_access",private[0])
+                for headers in (hidden,basic,detailed):
+                    self.assertEqual(client.get("/api/users",headers=headers).status_code,404)
+                    self.assertEqual(client.delete("/api/users/basic",headers=headers).status_code,404)
+                    self.assertEqual(client.patch("/api/me",headers=headers,json={"directory_access":"detailed"}).status_code,403)
+                client.patch("/api/users/detailed",headers=root,json={"directory_access":"hidden"}).raise_for_status()
+                self.assertEqual(client.get("/api/me",headers=detailed).json()["directory_access"],"hidden")
+                self.assertEqual(client.get("/api/account-directory",headers=detailed).status_code,404)
 
     def test_web_sessions_and_profile(self):
         current=dict(icp="ICP sample",domain="panel.example.org",port=45670,path="abcdefghijklmnop")

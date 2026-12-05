@@ -633,7 +633,22 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 管理账号|Manage account|アカウントを管理
 账号封禁|Account suspension|アカウント停止
 当前账号可登录。|This account can sign in.|このアカウントはログインできます。
-保存账号设置|Save account settings|アカウント設定を保存`;
+保存账号设置|Save account settings|アカウント設定を保存
+登录记录从 1.2.0 开始统计。|Login activity is recorded from version 1.2.0.|ログイン履歴はバージョン 1.2.0 から記録されます。
+在线状态|Online status|オンライン状態
+登录次数|Logins|ログイン回数
+最后登录|Last login|最終ログイン
+最后 IP|Last IP|最終 IP
+创建时间|Created at|作成日時
+创建者|Created by|作成者
+在线|Online|オンライン
+离线|Offline|オフライン
+账号面板可见范围|Account directory visibility|アカウント一覧の表示範囲
+基础|Basic|基本
+详细|Detailed|詳細
+隐藏账号页及目录接口。|Hide the account page and directory API.|アカウントページと一覧 API を非表示にします。
+查看账号、角色和账号状态。|Show accounts, roles, and account status.|アカウント、役割、アカウント状態を表示します。
+查看登录 IP、时间、创建者等资料。|Show login IPs, timestamps, creators and other details.|ログイン IP、日時、作成者などの詳細を表示します。`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});

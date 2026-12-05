@@ -50,8 +50,8 @@ def block(entry,proof,locations_only=False):
     cert=f"/etc/letsencrypt/live/{domain}"
     location=f"""
  location = /{route} {{ return 302 /{route}/; }}
- location = /{route}/api/login {{ limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/login; }}
- location = /{route}/api/panel/login {{ limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/panel/login; }}
+ location = /{route}/api/login {{ proxy_set_header X-Aetherloom-Client-IP $remote_addr; limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/login; }}
+ location = /{route}/api/panel/login {{ proxy_set_header X-Aetherloom-Client-IP $remote_addr; limit_req zone=aetherloom_login burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:8765/api/panel/login; }}
  location ^~ /{route}/ {{ proxy_set_header X-Aetherloom-Entry "{proof}"; proxy_pass http://127.0.0.1:8765/; proxy_read_timeout 120s; }}
 """
     if locations_only:return location

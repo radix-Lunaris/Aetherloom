@@ -4,6 +4,7 @@ import asyncio
 import errno
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -18,9 +19,24 @@ from fastapi import FastAPI, HTTPException, Header, Request, Depends, WebSocket
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from .store import Authority, Conflict
-from .management import ACCOUNT_ENABLED, install, edit_account, valid_name, password_hash, audit
+from .management import (
+    ACCOUNT_ENABLED, account_directory_level, audit, edit_account, install, password_hash,
+    set_directory_level, valid_name,
+)
 from . import __version__
-from .presence import Presence
+from .presence import Presence, SessionPresence
+
+def request_ip(request, trusted_proxies):
+    try:
+        peer=ipaddress.ip_address(request.client.host) if request.client else None
+        if peer is None:
+            return None
+        if peer not in trusted_proxies:
+            return str(peer)
+        return str(ipaddress.ip_address(request.headers.get("X-Aetherloom-Client-IP","")))
+    except ValueError:
+        return None
+
 
 class Login(BaseModel):
     username: str
@@ -32,6 +48,7 @@ class SessionLogin(Login):
 
 class UserInput(Login):
     role: str = "player"
+    directory_access: str | None = None
 
 class Claim(BaseModel):
     confirm_recovery: bool = False
@@ -68,6 +85,9 @@ CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, salt TEXT, digest TEX
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires REAL);
 """)
     install(store)
+    session_presence=SessionPresence()
+    app_proxy_addresses=os.environ.get("AETHERLOOM_TRUSTED_PROXY_IPS","127.0.0.1,::1")
+    trusted_proxies={ipaddress.ip_address(value.strip()) for value in app_proxy_addresses.split(",") if value.strip()}
     from . import personal
     personal.install_tables(store)
     @asynccontextmanager
@@ -93,6 +113,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if relay.rendezvous:relay.rendezvous.close()
     app = FastAPI(title="Aetherloom", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,lifespan=lifespan)
     app.state.store = store
+    app.state.session_presence = session_presence
     upload_slots=asyncio.Semaphore(max(1,min(64,int(os.environ.get("AETHERLOOM_TRANSFER_CONCURRENCY","32")))))
     attempts = {}
     attempts_lock = threading.Lock()
@@ -145,6 +166,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 WHERE s.token=? AND s.expires>? AND {ACCOUNT_ENABLED}""",(hashed,now,now)).fetchone()
         if not row:
             raise HTTPException(401,"请先登录 Aetherloom")
+        session_presence.heartbeat(hashed)
         return {**dict(row), "panel_session": token.startswith("panel.")}
 
     if os.environ.get("AETHERLOOM_PANEL")=="1":
@@ -247,7 +269,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             return create_session(body, request, panel=True)
 
     def create_session(body, request, panel=False):
-        key=(request.client.host if request.client else 'unknown',body.username)
+        ip=request_ip(request,trusted_proxies)
+        key=(ip or (request.client.host if request.client else 'unknown'),body.username)
         now=time.monotonic()
         with attempts_lock:
             stale=[k for k,v in attempts.items() if now-v[0]>60]
@@ -283,8 +306,11 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 reason=current["reason"] or ""
                 raise HTTPException(403,{"code":"account_banned","message":"账号已被管理员封禁" if reason else "账号已被封禁",
                                          "reason":reason,"expires_at":current["expires"]})
-            c.execute("INSERT INTO sessions VALUES (?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(),current["name"],now+ttl))
+            digest_token=hashlib.sha256(token.encode()).hexdigest()
+            c.execute("INSERT INTO sessions VALUES (?,?,?)",(digest_token,current["name"],now+ttl))
+            c.execute("""UPDATE account_activity SET login_count=login_count+1,last_login=?,last_ip=?
+                WHERE name=?""",(int(now),ip,current["name"]))
+        session_presence.heartbeat(digest_token)
         with attempts_lock:attempts.pop(key,None)
         return {"token":token,"username":current["name"],"role":current["role"],"expires_in":ttl}
 
@@ -316,19 +342,46 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             raise HTTPException(404, '资源不存在')
         return user
 
+    def directory_records(c, level, manageable=False):
+        now=time.time()
+        joins="""FROM accounts a LEFT JOIN account_settings p ON p.name=a.name
+            LEFT JOIN account_bans b ON b.name=a.name
+            LEFT JOIN personal_profiles u ON u.actor=a.name"""
+        order="ORDER BY CASE WHEN a.role='root' THEN 0 ELSE 1 END,a.name"
+        columns=f"""a.name,a.role,u.nickname,u.avatar,
+            CASE WHEN {ACCOUNT_ENABLED} THEN 0 ELSE 1 END AS disabled"""
+        if level=="basic":
+            rows=c.execute(f"SELECT {columns} {joins} {order}",(now,)).fetchall()
+            return [dict(row,avatar=personal.avatar_for_role(row["role"],row["avatar"])) for row in rows]
+        active=session_presence.active_accounts(c,now)
+        rows=c.execute(f"""SELECT {columns},b.expires AS ban_expires_at,b.reason AS ban_reason,
+            d.created_at,d.created_by,d.last_login,d.last_ip,COALESCE(d.login_count,0) AS login_count,
+            CASE WHEN a.role='player' THEN COALESCE(v.access_level,'basic') ELSE 'detailed' END AS directory_access
+            {joins} LEFT JOIN account_activity d ON d.name=a.name
+            LEFT JOIN account_directory_permissions v ON v.name=a.name {order}""",(now,)).fetchall()
+        result=[]
+        for row in rows:
+            item=dict(row,avatar=personal.avatar_for_role(row["role"],row["avatar"]),
+                      online=row["name"] in active and not row["disabled"],
+                      ban_expires_at=row["ban_expires_at"] if row["disabled"] else None,
+                      ban_reason=(row["ban_reason"] or "") if row["disabled"] else "")
+            if not manageable:
+                item.pop("directory_access")
+            result.append(item)
+        return result
+
     @app.get('/api/users')
     def list_users(user=Depends(account_manager)):
-        if user['role'] not in ('root','admin'):
-            raise HTTPException(403,'需要服务器管理权限')
         with store.connect() as c:
-            rows=c.execute(f"""SELECT a.name,a.role,u.nickname,u.avatar,
-                CASE WHEN {ACCOUNT_ENABLED} THEN 0 ELSE 1 END AS disabled,
-                b.expires AS ban_expires_at,b.reason AS ban_reason FROM accounts a
-                LEFT JOIN account_settings p ON p.name=a.name LEFT JOIN account_bans b ON b.name=a.name
-                LEFT JOIN personal_profiles u ON u.actor=a.name ORDER BY a.name""",(time.time(),)).fetchall()
-            return [dict(row, avatar=personal.avatar_for_role(row["role"], row["avatar"]),
-                         ban_expires_at=row["ban_expires_at"] if row["disabled"] else None,
-                         ban_reason=(row["ban_reason"] or "") if row["disabled"] else "") for row in rows]
+            return directory_records(c,"detailed",manageable=True)
+
+    @app.get('/api/account-directory')
+    def public_account_directory(user=Depends(authenticate)):
+        with store.connect() as c:
+            level=account_directory_level(c,user)
+            if level=="hidden":
+                raise HTTPException(404,"资源不存在")
+            return directory_records(c,level)
 
     @app.patch('/api/users/{name}')
     def edit_user(name:str,body:dict,user=Depends(account_manager)):
@@ -360,8 +413,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     def users(body:UserInput,user=Depends(account_manager)):
         if user["role"] not in ("root","admin") or body.role not in ("admin","player") or (body.role=="admin" and user["role"]!="root"):
             raise HTTPException(403,"无权创建该角色")
-        add_user(store,body.username,body.password,body.role)
-        with store.connect() as c:audit(c,user['name'],'create_user',body.username,{'role':body.role})
+        add_user(store,body.username,body.password,body.role,created_by=user["name"],
+                 directory_access=body.directory_access)
         return {"ok":True}
 
     @app.get("/api/rooms")
@@ -718,7 +771,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     return app
 
-def add_user(store,name,password,role):
+def add_user(store,name,password,role,created_by=None,directory_access=None):
     valid_name(name,minimum=1)
     if role not in ('root','admin','player'):raise ValueError('未知权限组')
     salt,digest=password_hash(password)
@@ -726,6 +779,11 @@ def add_user(store,name,password,role):
         if role=="root" and c.execute("SELECT 1 FROM accounts WHERE role='root'").fetchone():
             raise ValueError("root已存在")
         c.execute("INSERT INTO accounts(name,salt,digest,role) VALUES (?,?,?,?)",(name,salt,digest,role))
+        c.execute("INSERT INTO account_activity(name,created_at,created_by) VALUES (?,?,?)",(name,int(time.time()),created_by))
+        if directory_access is not None:
+            set_directory_level(c,name,role,directory_access)
+        if created_by:
+            audit(c,created_by,"create_user",name,{"role":role,"directory_access":directory_access})
 
 def main():
     import getpass

@@ -21,17 +21,30 @@ async function api(path,body,method){
  }
  return data;
 }
+const basicAccountColumns=["name","role","disabled"];
+const accountColumns=[...basicAccountColumns,"online","login_count","last_login","last_ip","created_at","created_by"];
+const directoryLevels=["hidden","basic","detailed"];
+let directoryAccess="hidden";
+function accountDate(timestamp){
+ if(timestamp==null)return document.createTextNode("—");
+ const date=new Date(Number(timestamp)*1000),locale=document.documentElement.lang;
+ const value=element("time","account-date");
+ value.dateTime=date.toISOString();
+ value.append(element("span","",date.toLocaleDateString(locale)),
+              element("span","",date.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",second:"2-digit"})));
+ return value;
+}
 function rows(id,data,keys){
  const target=el(id);
  const cache=rowCache.get(id)||new Map();rowCache.set(id,cache);
  const ids=new Set(data.map(item=>item.id||item.name));
  for(const [key,entry] of cache)if(!ids.has(key)){entry.node.remove();cache.delete(key);}
  target.querySelectorAll('.empty-cell').forEach(cell=>cell.parentElement.remove());
- if(!data.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=keys.length;td.className="empty-cell";
+ if(!data.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=keys.length+(id!=="users"||role!=="player"?1:0);td.className="empty-cell";
  const title=document.createElement("strong"),hint=document.createElement("span");title.textContent=id==="streams"?t("暂无匹配的连接流"):id==="rooms"?t("还没有实例记录"):t("暂无账号");
  hint.textContent=id==="streams"?"":id==="rooms"?t("从客户端创建实例后，可以在这里查看。"):t("创建第一个软件账号后，它会出现在这里。");td.append(title,hint);tr.append(td);target.append(tr);return;}
  for(const item of data){
- const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role]:item),old=cache.get(identity);
+ const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role,directoryAccess]:item),old=cache.get(identity);
  if(old&&old.signature===signature)continue;
  const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");let value=item[key];
  if(id==="users"&&key==="name"){
@@ -45,11 +58,22 @@ function rows(id,data,keys){
   const status=element("div","account-state");
   status.append(element("span","account-state-badge "+(item.disabled?"banned":"enabled"),
                         t(item.disabled?"已封禁":"正常")));
-  if(item.disabled){
+  if(item.disabled&&Object.hasOwn(item,"ban_expires_at")){
    status.append(element("small","",banExpiry(item.ban_expires_at)));
    if(item.ban_reason){const reason=element("small","account-ban-reason",item.ban_reason);reason.title=item.ban_reason;status.append(reason);}
   }
   td.append(status);
+ }else if(id==="users"&&key==="online"){
+  td.append(element("span","account-state-badge "+(value?"enabled":"offline"),t(value?"在线":"离线")));
+ }else if(id==="users"&&(key==="last_login"||key==="created_at")){
+  td.append(accountDate(value));
+ }else if(id==="users"&&key==="last_ip"){
+  td.className="account-ip";td.textContent=value||"—";
+ }else if(id==="users"&&key==="login_count"){
+  td.className="account-login-count";td.textContent=new Intl.NumberFormat(document.documentElement.lang).format(value??0);
+ }else if(id==="users"&&key==="created_by"){
+  td.className="account-creator";
+  if(value)td.append(element("span","account-creator-badge",value));else td.textContent="—";
  }else if(key==="role"){const badge=document.createElement("span");badge.className="role-badge"+(value==="player"?" player":"");badge.textContent=value;td.append(badge);}
  else{if(key==="disabled")value=value?t("已停用"):t("正常");if(key==="state")value=({idle:t("空闲"),preparing:t("准备中"),recovery_required:t("Host 已断开 · 待恢复"),ready:t("已就绪"),uploading:t("同步中")})[value]||value;if(key==="host"&&!value)value=t("暂无 Host");td.textContent=String(value??"—");if(key==="id")td.className="cell-id";}
  tr.append(td);}
@@ -82,7 +106,7 @@ function rows(id,data,keys){
  button(t('恢复'),()=>recoveryDialog(item));button(t('连接状态'),()=>connectionsDialog(item));
  button(t('删除'),()=>confirmAction(t('删除共享房间 ')+item.name+t('？客户端将无法再使用该房间。存档历史保留在服务端用于恢复。'),()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')));
  }
- tr.append(actions);
+ if(id!=="users"||role!=="player")tr.append(actions);
  if(old)old.node.replaceWith(tr);else target.append(tr);
  cache.set(identity,{signature,node:tr});}
 }
@@ -171,6 +195,25 @@ function roleSwitch(current,editable,lockedBoth=false){
  track.append(player,admin);track.setAttribute("aria-hidden","true");control.append(input,track);
  return {control,input};
 }
+let directorySwitchCount=0;
+function directorySwitch(selected){
+ const field=element("fieldset","account-directory-switch");
+ field.append(element("legend","",t("账号面板可见范围")));
+ const track=element("div","directory-switch-track"),hint=element("p","muted directory-switch-hint");
+ const group="directory-access-"+(++directorySwitchCount);
+ const labels=["不可见","基础","详细"];
+ const help=["隐藏账号页及目录接口。","查看账号、角色和账号状态。","查看登录 IP、时间、创建者等资料。"];
+ const inputs=directoryLevels.map((level,index)=>{
+  const label=element("label","directory-switch-option"),input=element("input"),name=element("span","",t(labels[index]));
+  input.type="radio";input.name=group;input.value=level;input.checked=level===selected;
+  label.append(input,name);track.append(label);
+  input.addEventListener("change",()=>{if(input.checked)hint.textContent=t(help[index]);});
+  return input;
+ });
+ hint.textContent=t(help[inputs.findIndex(input=>input.checked)]||help[1]);
+ field.append(track,hint);
+ return {field,selected:()=>inputs.find(input=>input.checked)?.value||"basic"};
+}
 function accountModal(title,item,variant){
  const modal=element("dialog","account-modal "+variant),form=element("form");
  const header=element("header","account-modal-header"),heading=element("h2","",t(title));
@@ -231,6 +274,11 @@ function accountDialog(item){
  const roleLabel=element("span","role-field-label",t("权限等级组"));
  const {control,input}=roleSwitch(item.role,role==="root");
  access.append(roleLabel,control);
+ const initialScope=item.role==="player"?item.directory_access||"basic":"basic";
+ const scope=directorySwitch(initialScope);
+ scope.field.hidden=input.checked;
+ input.addEventListener("change",()=>{scope.field.hidden=input.checked;});
+ access.append(scope.field);
  if(role!=="root")access.append(element("p","muted",t("只有 Root 可以调整管理员权限。")));
  const ban=element("section","account-edit-ban");
  const banActions=element("div","account-edit-ban-actions");
@@ -264,6 +312,7 @@ function accountDialog(item){
   if(password.value)body.password=password.value;
   const nextRole=input.checked?"admin":"player";
   if(role==="root"&&nextRole!==item.role)body.role=nextRole;
+  if(nextRole==="player"&&(scope.selected()!==initialScope||item.role!=="player"))body.directory_access=scope.selected();
   if(!Object.keys(body).length){modal.close();return;}
   submit.disabled=true;error.textContent="";
   try{
@@ -328,7 +377,15 @@ async function refresh(){
  if(refreshing||!token)return;
  refreshing=true;
  try{
- const [status,rooms,users]=await Promise.all([api("status"),api("rooms"),role==="player"?Promise.resolve([]):api("users")]);
+ const staff=role==="root"||role==="admin";
+ const [status,rooms,profile]=await Promise.all([api("status"),api("rooms"),staff?null:api("me")]);
+ if(profile)applyDirectoryAccess(profile.directory_access);
+ let users=[];
+ if(staff)users=await api("users");
+ else if(directoryAccess!=="hidden"){
+  try{users=await api("account-directory");}
+  catch(error){if(error.status!==404)throw error;applyDirectoryAccess("hidden");}
+ }
  const metricCards=[metric(t("可用磁盘"),gib(status.disk_free),"GiB",t("容量 ")+gib(status.disk_total)+" GiB","▱"),
  metric(t("可用内存"),gib(status.memory_available),"GiB",t("物理内存 ")+gib(status.memory_total)+" GiB","▤"),
  metric(t("共享房间"),status.rooms,t("个"),t("持久世界与当前 Host"),"▦"),metric(t("软件账号"),status.accounts,t("个"),t("独立的软件登录身份"),"◎")];
@@ -345,9 +402,9 @@ async function refresh(){
  el("service-version").textContent=status.version||"—";el("updated").textContent=new Date().toLocaleTimeString();
  el("room-count").textContent=rooms.length+t(" 个实例");
  rows("rooms",rooms,["name","environment","owner","host","state","epoch"]);
- if(role==="root"||role==="admin"){
+ if(directoryAccess!=="hidden"){
   el("account-count").textContent=users.length+t(" 个账号");
-  rows("users",users,["name","role","disabled"]);
+  rows("users",users,directoryAccess==="detailed"?accountColumns:basicAccountColumns);
  }
  if(!el("view-streams").hidden){
  const sessions=await Promise.all(rooms.filter(r=>r.host).map(async r=>{
@@ -363,6 +420,7 @@ async function refresh(){
  }finally{refreshing=false;}
 }
 function showView(name){
+ if(name==="accounts"&&directoryAccess==="hidden")name="overview";
  if(name==="preferences")el("appearance-slot").append(el("appearance"));
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
  document.querySelectorAll("[data-view]").forEach(b=>{const active=b.dataset.view===name;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
@@ -418,9 +476,12 @@ async function enter(result,view){
  const [access,profile]=await Promise.all([api("panel/access"),api("me")]);
  role=profile.role;panelAccess=access.access;
  document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view==="settings")b.hidden=!panelAccess;});
+ applyDirectoryAccess(role==="player"?profile.directory_access:"detailed",true);
  configureAccountCreation();
  renderProfile(profile);el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
- el("workspace").hidden=false;el("login-section").hidden=true;showView(view);await refresh();
+ el("workspace").hidden=false;el("login-section").hidden=true;
+ showView(view==="accounts"&&directoryAccess==="hidden"?"overview":view);
+ await refresh();
  const expires=result.expires_at||Date.now()+result.expires_in*1000;
  localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
  clearTimeout(expireTimer);expireTimer=setTimeout(()=>{forgetSession();location.reload();},Math.max(0,expires-Date.now()));
@@ -440,11 +501,24 @@ else {
 }
 api("panel/branding").then(data=>document.querySelectorAll("[data-icp]").forEach(n=>n.textContent=data.icp)).catch(()=>{});
 el("logout").addEventListener("click",async()=>{try{await api("logout",{});}catch{}finally{forgetSession();token="";location.reload();}});
-let createRole;
+let createRole,createScope;
+function applyDirectoryAccess(level,force=false){
+ const next=directoryLevels.includes(level)?level:"hidden";
+ if(!force&&next===directoryAccess)return;
+ directoryAccess=next;
+ const visible=next!=="hidden",detailed=next==="detailed";
+ document.querySelector('[data-view="accounts"]').hidden=!visible;
+ el("account-directory").hidden=el("account-count").hidden=!visible;
+ el("account-activity-hint").hidden=!detailed;
+ el("account-action-heading").hidden=role==="player";
+ el("accounts-grid").classList.toggle("accounts-readonly",role==="player");
+ el("account-directory").classList.toggle("account-basic",!detailed);
+ document.querySelectorAll("[data-account-detail]").forEach(column=>{column.hidden=!detailed;});
+ rowCache.delete("users");el("users").replaceChildren();el("account-count").textContent="";
+ if(!visible&&!el("view-accounts").hidden)showView("overview");
+}
 function configureAccountCreation(){
  const canCreate=role==="root"||role==="admin";
- el("account-directory").hidden=el("account-count").hidden=!canCreate;
- el("accounts-grid").classList.toggle("accounts-create-only",!canCreate);
  el("create-account-card").classList.toggle("creation-locked",!canCreate);
  el("create-fields").disabled=el("create-user-submit").disabled=!canCreate;
  el("create-account-lock").hidden=canCreate;
@@ -454,9 +528,11 @@ function configureAccountCreation(){
  const {control,input}=roleSwitch("player",role==="root",!canCreate);
  input.id="new-role";createRole=input;
  el("new-role-slot").replaceChildren(control);
- if(!canCreate){
-  rowCache.delete("users");el("users").replaceChildren();el("account-count").textContent="";
- }
+ createScope=directorySwitch("basic");
+ const scopeSlot=el("create-directory-access");
+ scopeSlot.replaceChildren(createScope.field);
+ const update=()=>{scopeSlot.hidden=!canCreate||input.checked;};
+ input.onchange=update;update();
 }
 el("create-user").addEventListener("submit",async e=>{
  e.preventDefault();
@@ -464,8 +540,11 @@ el("create-user").addEventListener("submit",async e=>{
  if(button.disabled||(role!=="root"&&role!=="admin"))return;
  button.disabled=true;
  try{
-  await api("users",{username:el("new-name").value,password:el("new-password").value,role:role==="root"&&createRole.checked?"admin":"player"});
-  e.target.reset();createRole.checked=false;
+  const newRole=role==="root"&&createRole.checked?"admin":"player";
+  const body={username:el("new-name").value,password:el("new-password").value,role:newRole};
+  if(newRole==="player")body.directory_access=createScope.selected();
+  await api("users",body);
+  e.target.reset();configureAccountCreation();
   await refresh();message(t("账号已创建，请通过安全渠道告知使用者。"));
  }catch(error){message(error.message,true);}
  finally{button.disabled=role!=="root"&&role!=="admin";}

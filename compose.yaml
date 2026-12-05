@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     environment:
       AETHERLOOM_PANEL: "${AETHERLOOM_PANEL:-0}"
+      AETHERLOOM_TRUSTED_PROXY_IPS: "${AETHERLOOM_TRUSTED_PROXY_IPS:-127.0.0.1,::1}"
       AETHERLOOM_MYSQL_HOST: mysql
       AETHERLOOM_MYSQL_DATABASE: aetherloom
       AETHERLOOM_MYSQL_USER: aetherloom

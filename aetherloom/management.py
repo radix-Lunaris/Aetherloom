@@ -14,6 +14,22 @@ from fastapi import HTTPException
 # These predicates use account_settings as p and account_bans as b.
 ACCOUNT_ENABLED = "(COALESCE(p.disabled,0)=0 OR b.expires<=?)"
 MAX_BAN_MINUTES = 36_500 * 24 * 60
+DIRECTORY_LEVELS = ("hidden", "basic", "detailed")
+
+
+def account_directory_level(c, user):
+    if user["role"] in ("root", "admin"):
+        return "detailed"
+    row=c.execute("SELECT access_level FROM account_directory_permissions WHERE name=?",(user["name"],)).fetchone()
+    return row["access_level"] if row else "basic"
+
+
+def set_directory_level(c, name, role, access):
+    if role!="player" or access not in DIRECTORY_LEVELS:
+        raise ValueError("只有玩家可设置账号目录可见范围")
+    c.execute("DELETE FROM account_directory_permissions WHERE name=?",(name,))
+    if access!="basic":
+        c.execute("INSERT INTO account_directory_permissions VALUES (?,?)",(name,access))
 
 
 def install(store):
@@ -21,6 +37,9 @@ def install(store):
         c.executescript('''
 CREATE TABLE IF NOT EXISTS account_settings(name TEXT PRIMARY KEY, disabled INTEGER DEFAULT 0,
  month TEXT, changes INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS account_directory_permissions(name TEXT PRIMARY KEY, access_level TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS account_activity(name TEXT PRIMARY KEY, created_at BIGINT, created_by TEXT,
+ login_count BIGINT NOT NULL DEFAULT 0, last_login BIGINT, last_ip TEXT);
 CREATE TABLE IF NOT EXISTS account_bans(name TEXT PRIMARY KEY, expires BIGINT, reason VARCHAR(240) NOT NULL);
 CREATE TABLE IF NOT EXISTS room_settings(room TEXT PRIMARY KEY, name TEXT, environment TEXT,
  world TEXT, mode TEXT DEFAULT 'AUTO');
@@ -28,6 +47,39 @@ CREATE TABLE IF NOT EXISTS members(room TEXT, actor TEXT, PRIMARY KEY(room,actor
 CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, actor TEXT, action TEXT, target TEXT, detail TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, actor TEXT, expires REAL);
 ''')
+    backfill_activity(store)
+
+
+def backfill_activity(store):
+    with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        missing=c.execute("""SELECT a.name FROM accounts a LEFT JOIN account_activity d
+            ON d.name=a.name WHERE d.name IS NULL""").fetchall()
+        if not missing:
+            return
+        created={}
+        history=c.execute("""SELECT actor,action,target,detail,created FROM audit
+            WHERE action IN ('create_user','delete_user','edit_user') ORDER BY created,id""").fetchall()
+        for event in history:
+            name=event["target"]
+            if event["action"]=="create_user":
+                created[name]=(int(event["created"]),event["actor"])
+            elif event["action"]=="delete_user":
+                created.pop(name,None)
+            else:
+                try:
+                    renamed=json.loads(event["detail"] or "{}")["new_name"]
+                except (ValueError,TypeError,KeyError):
+                    continue
+                if isinstance(renamed,str) and renamed!=name:
+                    original=created.pop(name,None)
+                    created.pop(renamed,None)
+                    if original:
+                        created[renamed]=original
+        for row in missing:
+            name=row["name"]
+            at,by=created.get(name,(None,None))
+            c.execute("INSERT INTO account_activity(name,created_at,created_by) VALUES (?,?,?)",(name,at,by))
 
 
 def audit(c, actor, action, target, detail=None):
@@ -90,7 +142,7 @@ def edit_account(store, actor, target, body, delete=False):
         privileged = actor['role'] in ('root', 'admin')
         if not privileged and (target != actor['name'] or delete):
             raise HTTPException(403, '无权修改该账号')
-        allowed = {'username', 'password', 'role', 'disabled', 'ban_minutes', 'ban_reason'} if privileged else {'username', 'password'}
+        allowed = {'username', 'password', 'role', 'disabled', 'ban_minutes', 'ban_reason', 'directory_access'} if privileged else {'username', 'password'}
         if {'ban_minutes', 'ban_reason'} & body.keys() and 'disabled' not in body:
             raise ValueError('封禁时长和原因须随停用操作提交')
         if set(body) - allowed:
@@ -115,13 +167,15 @@ def edit_account(store, actor, target, body, delete=False):
                 raise HTTPException(409, '请先转移或删除该账号拥有的共享房间，避免存档失去所有者')
             if c.execute('SELECT 1 FROM rooms WHERE host=? AND expires>?', (target,time.time())).fetchone():
                 raise HTTPException(409, '该账号正在托管，请先保存并结束会话')
-            for table, column in (('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('account_settings','name'),('accounts','name')):
+            for table, column in (('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('account_activity','name'),('account_directory_permissions','name'),('account_settings','name'),('accounts','name')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?', (target,))
             audit(c,actor['name'],'delete_user',target)
             return {'ok':True}
         if 'password' in body:
             salt,digest=password_hash(body['password'])
             c.execute('UPDATE accounts SET salt=?,digest=? WHERE name=?',(salt,digest,target))
+        if 'directory_access' in body:
+            set_directory_level(c,target,body.get("role",row["role"]),body["directory_access"])
         if 'role' in body:
             c.execute('UPDATE accounts SET role=? WHERE name=?',(body['role'],target))
         if not current:
@@ -136,7 +190,7 @@ def edit_account(store, actor, target, body, delete=False):
             valid_name(name)
             if c.execute('SELECT 1 FROM accounts WHERE name=?',(name,)).fetchone():
                 raise HTTPException(409,'账号名称已存在')
-            for table,column in (('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name')):
+            for table,column in (('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('account_activity','name'),('account_directory_permissions','name')):
                 c.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(name,target))
         audit(c,actor['name'],'edit_user',target,{'fields':list(body),'new_name':name})
         return {'ok':True,'username':name}

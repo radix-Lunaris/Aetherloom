@@ -7,7 +7,7 @@ import time
 
 from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from .management import ACCOUNT_ENABLED, audit, check_change_budget, password_hash
+from .management import ACCOUNT_ENABLED, account_directory_level, audit, check_change_budget, password_hash
 
 AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
 
@@ -48,9 +48,10 @@ CREATE TABLE IF NOT EXISTS panel_handoffs(ticket TEXT PRIMARY KEY, source TEXT, 
 def personal(store, user):
     with store.connect() as c:
         row = c.execute("SELECT nickname,email,avatar FROM personal_profiles WHERE actor=?", (user["name"],)).fetchone()
+        directory_access=account_directory_level(c,user)
     profile = dict(row) if row else dict(nickname="", email="")
     profile["avatar"] = avatar_for_role(user["role"], profile.get("avatar"))
-    return {"name":user["name"], "role":user["role"], **profile}
+    return {"name":user["name"], "role":user["role"], "directory_access":directory_access, **profile}
 
 
 def install(app, store, authenticated, panel):

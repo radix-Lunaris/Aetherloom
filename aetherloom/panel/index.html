@@ -45,8 +45,8 @@
         </div>
         <div id="accounts-grid" class="accounts-grid">
           <section id="account-directory" class="surface table-surface reveal" hidden>
-            <div class="section-heading table-heading"><h2>服务器账号</h2></div>
-            <div class="table-wrap"><table><thead><tr><th>账号</th><th>服务器角色</th><th>账号状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div>
+            <div class="section-heading table-heading"><div><h2>服务器账号</h2><p id="account-activity-hint" class="muted">登录记录从 1.2.0 开始统计。</p></div></div>
+            <div class="table-wrap"><table class="account-table"><thead><tr><th>账号</th><th>服务器角色</th><th>账号状态</th><th data-account-detail>在线状态</th><th data-account-detail>登录次数</th><th data-account-detail>最后登录</th><th data-account-detail>最后 IP</th><th data-account-detail>创建时间</th><th data-account-detail>创建者</th><th id="account-action-heading">操作</th></tr></thead><tbody id="users"></tbody></table></div>
           </section>
           <section id="create-account-card" class="surface create-card reveal">
             <div class="create-account-heading">
@@ -61,6 +61,7 @@
               </fieldset>
               <div class="field"><span class="role-field-label">服务器角色</span><div id="new-role-slot"></div></div>
               <p id="create-role-hint" class="muted" hidden>只有 Root 可以创建管理员。</p>
+              <div id="create-directory-access" class="field account-directory-field" hidden></div>
               <button id="create-user-submit" class="primary" type="submit" disabled><i class="account-lock" aria-hidden="true"></i><span>创建账号</span></button>
             </form>
           </section>
