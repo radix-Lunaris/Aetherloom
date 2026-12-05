@@ -1,3 +1,10 @@
+## 2026-12-05 默认美化 WebView 发行修复
+
+- 修复前次发行入口偏差：desktop.py 默认改为美化后的 aetherloom/desktop_ui，CustomTkinter 原生界面保留 `--native-ui` 兼容备用；对应提交 65538f7。新增入口防回退测试，默认与备用源码启动均通过。
+- 构建脚本补齐 desktop_ui 的 index.html、desktop.css、desktop.js、景观与头像资源，对应提交 c36ff0a；避免在源码目录可运行、离开源码后缺少美化页面。
+- 重新构建后，归档检查确认完整 desktop_ui、authlib-injector 和 cryptography 均已嵌入；从不含源码的隔离目录执行 `Aetherloom.exe --smoke-test` 退出码 0，证明默认可加载美化 WebView，原生备用入口 smoke 也通过。
+- 本次 EXE SHA-256：90eec3fc235d742a1b6f245e3db051a2c8aaee73cd9b4d0f15a0bf0e5c023db8；服务端包 SHA-256：734e27812aff26a9b4c29ac3628c13a17a1dac2bbe15ced61201bed7797b91c4，均与新版 SHA256SUMS.txt 一致。仅本地构建与 dev 推送，未发布 Release。
+
 ## 2026-12-05 本地单文件 release 构建验证
 
 - 来源提交 e79ed942a7244fc2731914414ca0a00a29af9a3a，按 scripts/build-release.ps1 完整构建；Java 辅助模块编译、固定哈希 authlib-injector 获取、客户端和服务端打包均成功。
