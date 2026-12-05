@@ -31,7 +31,7 @@ function rows(id,data,keys){
  const title=document.createElement("strong"),hint=document.createElement("span");title.textContent=id==="streams"?t("暂无匹配的连接流"):id==="rooms"?t("还没有实例记录"):t("暂无账号");
  hint.textContent=id==="streams"?"":id==="rooms"?t("从客户端创建实例后，可以在这里查看。"):t("创建第一个软件账号后，它会出现在这里。");td.append(title,hint);tr.append(td);target.append(tr);return;}
  for(const item of data){
- const identity=item.id||item.name, signature=JSON.stringify(item),old=cache.get(identity);
+ const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role]:item),old=cache.get(identity);
  if(old&&old.signature===signature)continue;
  const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");let value=item[key];
  if(id==="users"&&key==="name"){
@@ -55,12 +55,25 @@ function rows(id,data,keys){
  tr.append(td);}
  const actions=document.createElement('td');actions.className='row-actions';
  const button=(label,fn,variant="")=>{const b=document.createElement('button');b.type='button';b.className="secondary compact "+variant;b.textContent=label;b.addEventListener('click',fn);actions.append(b);};
- if(id==='users'&&item.role!=='root'&&(role==='root'||item.role==='player')){
- button(t('管理'),()=>accountDialog(item));
- if(item.disabled)button(t("解封"),()=>confirmAction(t("解除封禁 · ")+item.name,()=>api('users/'+encodeURIComponent(item.name),{disabled:false},'PATCH')));
- button(item.disabled?t("调整封禁"):t("封禁"),()=>banDialog(item),"account-warn");
- button(t('删除'),()=>confirmAction(t('删除账号 ')+item.name+t('？已有登录将立即失效。拥有房间或正在托管的账号不能删除。'),()=>api('users/'+encodeURIComponent(item.name),undefined,'DELETE')),"account-delete");
- }else if(id==='users'){actions.textContent=t('受保护');}
+ if(id==="users"){
+  actions.className="account-actions-cell";
+  if(item.role!=="root"&&(role==="root"||(role==="admin"&&item.role==="player"))){
+   const group=element("div","account-danger-zone");
+   const controls=element("div","account-danger-buttons");
+   const manage=element("button","secondary compact",t("管理"));
+   const remove=element("button","compact account-delete",t("删除"));
+   manage.type=remove.type="button";
+   manage.onclick=()=>accountDialog(item);
+   remove.onclick=()=>deleteAccountDialog(item);
+   controls.append(manage,remove);
+   group.append(element("span","account-danger-title","Danger Zone"),controls);
+   actions.append(group);
+  }else{
+   const lock=element("span","account-lock-badge");
+   lock.append(lockIcon(),element("span","",t("受保护")));
+   actions.append(lock);
+  }
+ }
  if(id==="streams" && item.can_manage && item.channel==="data" && !item.closed){
  button(t("断开此流"),()=>confirmAction(t("断开 ")+item.player+t(" 的这条连接？"),()=>api("rooms/"+item.room+"/streams/"+item.epoch+"/"+item.id,undefined,"DELETE")));
  }
@@ -92,7 +105,7 @@ function banExpiry(timestamp){
  if(timestamp==null)return t("账号已被永久封禁");
  return t("将于 {time} 解封").replace("{time}",new Date(timestamp*1000).toLocaleString(document.documentElement.lang));
 }
-function banDialog(item){
+function banDialog(item,onSaved){
  const modal=element("dialog","ban-dialog"),form=element("form");
  const heading=element("header","ban-heading"),identity=element("div","account-identity");
  const avatar=element("span","avatar account-directory-avatar");
@@ -132,16 +145,134 @@ function banDialog(item){
   error.textContent="";save.disabled=true;
   try{
    await api("users/"+encodeURIComponent(item.name),{disabled:true,ban_minutes:minutes||null,ban_reason:reason.value},"PATCH");
-   modal.close();await refresh();message(t("账号封禁已保存"));
+   modal.close();
+   onSaved?.({...item,disabled:true,ban_reason:reason.value.trim(),
+             ban_expires_at:minutes?Math.floor(Date.now()/1000)+minutes*60:null});
+   await refresh();message(t("账号封禁已保存"));
   }catch(e){error.textContent=e.message;}
   finally{save.disabled=false;}
  };
  modal.addEventListener("close",()=>modal.remove());modal.append(form);document.body.append(modal);modal.showModal();
 }
+function lockIcon(){
+ const icon=element("i","account-lock");
+ icon.setAttribute("aria-hidden","true");
+ return icon;
+}
+function roleSwitch(current,editable,lockedBoth=false){
+ const control=element("label","account-role-switch");
+ const input=element("input");
+ input.type="checkbox";input.checked=current==="admin";input.disabled=!editable;
+ input.setAttribute("role","switch");input.setAttribute("aria-label",t("管理员权限"));
+ const track=element("span","account-role-track"),player=element("span","account-role-choice",t("玩家"));
+ const admin=element("span","account-role-choice",t("管理员"));
+ if(!editable)admin.append(lockIcon());
+ if(lockedBoth)player.append(lockIcon());
+ track.append(player,admin);track.setAttribute("aria-hidden","true");control.append(input,track);
+ return {control,input};
+}
+function accountModal(title,item,variant){
+ const modal=element("dialog","account-modal "+variant),form=element("form");
+ const header=element("header","account-modal-header"),heading=element("h2","",t(title));
+ const identity=element("div","account-identity"),avatar=element("span","avatar account-directory-avatar");
+ showAvatar(avatar,item.avatar,item.nickname||item.name);
+ identity.append(avatar,element("strong","",item.nickname&&item.nickname!==item.name?item.nickname+" · "+item.name:item.name));
+ header.append(heading,identity);form.append(header);modal.append(form);
+ modal.addEventListener("close",()=>modal.remove());
+ return {modal,form};
+}
+function openAccountModal(modal){
+ document.body.append(modal);
+ modal.showModal();
+}
+function accountModalActions(modal,label,variant){
+ const actions=element("div","dialog-actions");
+ const cancel=element("button","secondary",t("取消")),submit=element("button",variant,t(label));
+ cancel.type="button";cancel.onclick=()=>modal.close();submit.type="submit";actions.append(cancel,submit);
+ return {actions,cancel,submit};
+}
+function deleteAccountDialog(item){
+ const {modal,form}=accountModal("删除账号",item,"account-delete-modal");
+ const text=element("p","muted",t("删除账号会立即撤销所有登录会话。"));
+ const step=element("p","account-delete-step",t("第一步：核对账号"));
+ const error=element("p","dialog-error");error.setAttribute("role","alert");
+ const {actions,cancel,submit}=accountModalActions(modal,"继续删除","account-delete-solid");
+ form.append(step,text,error,actions);
+ let confirming=false,busy=false;
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(busy)return;
+  if(!confirming){
+   confirming=true;step.textContent=t("第二步：确认永久删除");
+   text.textContent=t("再次确认后将永久删除此账号。拥有房间或正在托管的账号不能删除。");
+   submit.textContent=t("确认删除账号");
+   cancel.focus();
+   return;
+  }
+  busy=true;submit.disabled=cancel.disabled=true;error.textContent="";
+  try{
+   await api("users/"+encodeURIComponent(item.name),undefined,"DELETE");
+   modal.close();await refresh();message(t("账号已删除"));
+  }catch(e){error.textContent=e.message;}
+  finally{busy=false;submit.disabled=cancel.disabled=false;}
+ };
+ modal.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+ openAccountModal(modal);cancel.focus();
+}
 function accountDialog(item){
- const fields=[{key:'username',label:t('账号名称'),value:item.name,required:true},{key:'password',label:t('新密码（留空不修改，至少6位）'),password:true}];
- if(role==='root')fields.push({key:'role',label:t('权限等级组'),value:item.role,options:['player','admin']});
- dialog(t('管理账号 · ')+item.name,fields,body=>{if(!body.password)delete body.password;return api('users/'+encodeURIComponent(item.name),body,'PATCH');});
+ const {modal,form}=accountModal("管理账号",item,"account-manage-modal");
+ const identity=element("section","account-edit-fields");
+ const nameField=element("label","field",t("账号名称")),name=element("input");
+ name.value=item.name;name.maxLength=32;name.required=true;name.autocomplete="off";nameField.append(name);
+ const passwordField=element("label","field",t("新密码（留空不修改，至少6位）")),password=element("input");
+ password.type="password";password.minLength=6;password.maxLength=1024;password.autocomplete="new-password";passwordField.append(password);
+ identity.append(nameField,passwordField);
+ const access=element("section","account-edit-access");
+ const roleLabel=element("span","role-field-label",t("权限等级组"));
+ const {control,input}=roleSwitch(item.role,role==="root");
+ access.append(roleLabel,control);
+ if(role!=="root")access.append(element("p","muted",t("只有 Root 可以调整管理员权限。")));
+ const ban=element("section","account-edit-ban");
+ const banActions=element("div","account-edit-ban-actions");
+ const banState=element("p","muted");
+ ban.append(element("h3","",t("账号封禁")),banState,banActions);
+ function updateBan(current){
+  banState.textContent=current.disabled?banExpiry(current.ban_expires_at):t("当前账号可登录。");
+  banActions.replaceChildren();
+  if(current.disabled&&current.ban_reason)banState.textContent+=" · "+current.ban_reason;
+  const change=element("button","secondary compact account-warn",t(current.disabled?"调整封禁":"封禁账号"));
+  change.type="button";change.onclick=()=>banDialog(current,updateBan);
+  banActions.append(change);
+  if(current.disabled){
+   const lift=element("button","secondary compact",t("解封"));lift.type="button";
+   lift.onclick=()=>confirmAction(t("解除封禁 · ")+current.name,async()=>{
+    await api("users/"+encodeURIComponent(current.name),{disabled:false},"PATCH");
+    updateBan({...current,disabled:false});
+   });
+   banActions.append(lift);
+  }
+ }
+ updateBan(item);
+ const error=element("p","dialog-error");error.setAttribute("role","alert");
+ const {actions,submit}=accountModalActions(modal,"保存账号设置","primary");
+ form.append(identity,access,ban,error,actions);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(submit.disabled)return;
+  const body={};
+  if(name.value!==item.name)body.username=name.value;
+  if(password.value)body.password=password.value;
+  const nextRole=input.checked?"admin":"player";
+  if(role==="root"&&nextRole!==item.role)body.role=nextRole;
+  if(!Object.keys(body).length){modal.close();return;}
+  submit.disabled=true;error.textContent="";
+  try{
+   await api("users/"+encodeURIComponent(item.name),body,"PATCH");
+   modal.close();await refresh();message(t("操作已完成"));
+  }catch(e){error.textContent=e.message;}
+  finally{submit.disabled=false;}
+ };
+ openAccountModal(modal);
 }
 async function roomDialog(item){try{
  const canTransfer=['root','admin'].includes(role)||item.owner===personalInfo.name;
@@ -212,8 +343,12 @@ async function refresh(){
  el("memory-label").textContent=status.memory_total?memUsed.toFixed(1)+"% · "+gib(status.memory_total-status.memory_available)+" / "+gib(status.memory_total)+" GiB":t("暂无数据");
  el("cpu-count").textContent=status.cpu_count??"—";el("load-average").textContent=status.load_average?status.load_average[0].toFixed(2):"—";
  el("service-version").textContent=status.version||"—";el("updated").textContent=new Date().toLocaleTimeString();
- el("room-count").textContent=rooms.length+t(" 个实例");el("account-count").textContent=users.length+t(" 个账号");
- rows("rooms",rooms,["name","environment","owner","host","state","epoch"]);rows("users",users,["name","role","disabled"]);
+ el("room-count").textContent=rooms.length+t(" 个实例");
+ rows("rooms",rooms,["name","environment","owner","host","state","epoch"]);
+ if(role==="root"||role==="admin"){
+  el("account-count").textContent=users.length+t(" 个账号");
+  rows("users",users,["name","role","disabled"]);
+ }
  if(!el("view-streams").hidden){
  const sessions=await Promise.all(rooms.filter(r=>r.host).map(async r=>{
  let detail;
@@ -279,10 +414,12 @@ const sessionKey="aetherloom-panel-session:"+location.pathname;
 function forgetSession(){localStorage.removeItem(sessionKey);}
 async function enter(result,view){
  if(result.expires_at && result.expires_at<=Date.now())throw new Error(t("登录已过期"));
- token=result.token;role=result.role;panelAccess=(await api("panel/access")).access;
- document.querySelectorAll("[data-view]").forEach(b=>{b.hidden=(b.dataset.view==="settings"&&!panelAccess)||(b.dataset.view==="accounts"&&role==="player");});
- el("admin-option").disabled=role!=="root";
- renderProfile(await api("me"));el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
+ token=result.token;
+ const [access,profile]=await Promise.all([api("panel/access"),api("me")]);
+ role=profile.role;panelAccess=access.access;
+ document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view==="settings")b.hidden=!panelAccess;});
+ configureAccountCreation();
+ renderProfile(profile);el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
  el("workspace").hidden=false;el("login-section").hidden=true;showView(view);await refresh();
  const expires=result.expires_at||Date.now()+result.expires_in*1000;
  localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
@@ -303,10 +440,35 @@ else {
 }
 api("panel/branding").then(data=>document.querySelectorAll("[data-icp]").forEach(n=>n.textContent=data.icp)).catch(()=>{});
 el("logout").addEventListener("click",async()=>{try{await api("logout",{});}catch{}finally{forgetSession();token="";location.reload();}});
+let createRole;
+function configureAccountCreation(){
+ const canCreate=role==="root"||role==="admin";
+ el("account-directory").hidden=el("account-count").hidden=!canCreate;
+ el("accounts-grid").classList.toggle("accounts-create-only",!canCreate);
+ el("create-account-card").classList.toggle("creation-locked",!canCreate);
+ el("create-fields").disabled=el("create-user-submit").disabled=!canCreate;
+ el("create-account-lock").hidden=canCreate;
+ el("create-role-hint").hidden=role!=="admin";
+ el("create-account-hint").textContent=t(canCreate?"密码通过安全渠道交给使用者。":"需要管理员权限才能创建账号。");
+ el("create-user-submit").querySelector(".account-lock").hidden=canCreate;
+ const {control,input}=roleSwitch("player",role==="root",!canCreate);
+ input.id="new-role";createRole=input;
+ el("new-role-slot").replaceChildren(control);
+ if(!canCreate){
+  rowCache.delete("users");el("users").replaceChildren();el("account-count").textContent="";
+ }
+}
 el("create-user").addEventListener("submit",async e=>{
- e.preventDefault();const button=e.target.querySelector("button");button.disabled=true;
- try{await api("users",{username:el("new-name").value,password:el("new-password").value,role:el("new-role").value});el("new-password").value="";el("new-name").value="";await refresh();message(t("账号已创建，请通过安全渠道告知使用者。"));}
- catch(error){message(error.message,true);}finally{button.disabled=false;}
+ e.preventDefault();
+ const button=el("create-user-submit");
+ if(button.disabled||(role!=="root"&&role!=="admin"))return;
+ button.disabled=true;
+ try{
+  await api("users",{username:el("new-name").value,password:el("new-password").value,role:role==="root"&&createRole.checked?"admin":"player"});
+  e.target.reset();createRole.checked=false;
+  await refresh();message(t("账号已创建，请通过安全渠道告知使用者。"));
+ }catch(error){message(error.message,true);}
+ finally{button.disabled=role!=="root"&&role!=="admin";}
 });
 
 async function connectionsDialog(item){

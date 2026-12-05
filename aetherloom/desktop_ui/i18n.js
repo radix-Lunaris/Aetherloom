@@ -617,7 +617,23 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 最高权限 · Root|Highest privilege · Root|最高権限 · Root
 天|Days|日
 小时|Hours|時間
-分钟|Minutes|分`;
+分钟|Minutes|分
+创建已锁定|Creation locked|作成不可
+需要管理员权限才能创建账号。|An administrator is required to create accounts.|アカウントの作成には管理者権限が必要です。
+只有 Root 可以创建管理员。|Only Root can create administrator accounts.|管理者アカウントを作成できるのは Root のみです。
+只有 Root 可以调整管理员权限。|Only Root can change administrator privileges.|管理者権限を変更できるのは Root のみです。
+管理员权限|Administrator privileges|管理者権限
+删除账号会立即撤销所有登录会话。|Deleting the account immediately revokes all of its sessions.|アカウントを削除すると、すべてのセッションが直ちに無効になります。
+第一步：核对账号|Step 1: Review the account|手順 1：アカウントを確認
+第二步：确认永久删除|Step 2: Confirm permanent deletion|手順 2：完全削除を確認
+继续删除|Continue with deletion|削除手順を続ける
+确认删除账号|Confirm account deletion|アカウント削除を確定
+再次确认后将永久删除此账号。拥有房间或正在托管的账号不能删除。|Confirm again to permanently delete this account. Accounts that own or are hosting a room cannot be deleted.|再確認するとこのアカウントを完全に削除します。ルームの所有者やホストは削除できません。
+账号已删除|Account deleted|アカウントを削除しました
+管理账号|Manage account|アカウントを管理
+账号封禁|Account suspension|アカウント停止
+当前账号可登录。|This account can sign in.|このアカウントはログインできます。
+保存账号设置|Save account settings|アカウント設定を保存`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});

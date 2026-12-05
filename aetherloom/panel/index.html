@@ -38,7 +38,34 @@
 
       <section id="view-profile" class="view" hidden aria-labelledby="profile-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNT CENTER</span><h1 id="profile-title">用户中心</h1><p>个人资料、头像与登录密码。</p></div></div><div class="settings-grid"><form id="personal-form" class="surface create-card reveal"><h2>个人资料</h2><div class="field"><label>昵称<input id="profile-name" maxlength="32"></label></div><div class="field"><label>邮箱<input type="email" id="profile-email" maxlength="254"></label></div><fieldset><legend>头像</legend><div id="avatar-options"></div></fieldset><button class="primary">保存资料</button></form><form id="password-form" class="surface create-card reveal"><h2>更改密码</h2><div class="field"><label>当前密码<input id="password-current" type="password" autocomplete="current-password" required></label></div><div class="field"><label>新密码<input id="password-next" type="password" autocomplete="new-password" minlength="6" maxlength="1024" required></label></div><button class="primary">更改密码</button></form></div></section>
 
-      <section id="view-accounts" class="view" hidden aria-labelledby="accounts-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>ACCOUNTS</span><h1 id="accounts-title">账号管理</h1><p>管理账号、权限和封禁期限。</p></div><span class="count-badge badge accent" id="account-count">0 个账号</span></div><div class="accounts-grid"><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ACCOUNT DIRECTORY</span><h2>服务器账号</h2></div><span class="tiny-label">软件登录身份</span></div><div class="table-wrap"><table><thead><tr><th>账号</th><th>服务器角色</th><th>账号状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div></section><section class="surface create-card reveal"><span class="section-index">NEW IDENTITY</span><h2>创建软件账号</h2><p class="muted">密码通过安全渠道交给使用者。</p><form id="create-user"><div class="field"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"></div><div class="field"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"></div><div class="field"><label for="new-role">服务器角色</label><select id="new-role"><option value="player">Player · 普通账号</option><option id="admin-option" value="admin">Admin · 服务器管理员</option></select></div><button class="primary" type="submit">创建账号 <span>+</span></button></form><p class="permission-note">实例所有者、实例管理员和 Host 为独立身份，不由服务器角色直接替代。</p></section></div></section>
+      <section id="view-accounts" class="view" hidden aria-labelledby="accounts-title">
+        <div class="page-heading reveal">
+          <div><h1 id="accounts-title">账号管理</h1><p>管理账号、权限和封禁期限。</p></div>
+          <span class="count-badge badge accent" id="account-count" hidden></span>
+        </div>
+        <div id="accounts-grid" class="accounts-grid">
+          <section id="account-directory" class="surface table-surface reveal" hidden>
+            <div class="section-heading table-heading"><h2>服务器账号</h2></div>
+            <div class="table-wrap"><table><thead><tr><th>账号</th><th>服务器角色</th><th>账号状态</th><th>操作</th></tr></thead><tbody id="users"></tbody></table></div>
+          </section>
+          <section id="create-account-card" class="surface create-card reveal">
+            <div class="create-account-heading">
+              <h2>创建软件账号</h2>
+              <span id="create-account-lock" class="account-lock-badge"><i class="account-lock" aria-hidden="true"></i><span>创建已锁定</span></span>
+            </div>
+            <p class="muted" id="create-account-hint">需要管理员权限才能创建账号。</p>
+            <form id="create-user">
+              <fieldset id="create-fields" disabled>
+                <div class="field"><label for="new-name">账号名称</label><input id="new-name" placeholder="1至32位，不包含空白" required minlength="1" maxlength="32" autocomplete="off"></div>
+                <div class="field"><label for="new-password">初始密码</label><input id="new-password" type="password" placeholder="至少 6 位" required minlength="6" maxlength="1024" autocomplete="new-password"></div>
+              </fieldset>
+              <div class="field"><span class="role-field-label">服务器角色</span><div id="new-role-slot"></div></div>
+              <p id="create-role-hint" class="muted" hidden>只有 Root 可以创建管理员。</p>
+              <button id="create-user-submit" class="primary" type="submit" disabled><i class="account-lock" aria-hidden="true"></i><span>创建账号</span></button>
+            </form>
+          </section>
+        </div>
+      </section>
     </main>
     <footer class="workspace-footer"><span>AETHERLOOM / 1.0.9</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>

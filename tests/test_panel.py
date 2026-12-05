@@ -31,6 +31,10 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(set(result.json()[0]),{'name','role','disabled','nickname','avatar','ban_expires_at','ban_reason'})
                 player={"Authorization":"Bearer "+p["token"]}
                 root={"Authorization":"Bearer "+r["token"]}
+                body={"username":"forbidden","password":"a-test-password","role":"player"}
+                self.assertEqual(c.post("/api/users",headers=player,json=body).status_code,404)
+                self.assertEqual(c.patch("/api/users/player",headers=player,json={"role":"admin"}).status_code,404)
+                self.assertEqual(c.delete("/api/users/player",headers=player).status_code,404)
                 self.assertEqual(c.get("/api/panel/settings",headers=player).status_code,403)
                 for level in ("view","edit","none"):
                     self.assertEqual(c.put("/api/panel/grants/player",headers=root,json={"access":level}).status_code,200)
@@ -78,6 +82,10 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/panel/exchange",json={"ticket":ticket}).status_code,401)
                 admin=client.post("/api/login",json=dict(username="admin1",password="a-test-password")).json()
                 headers={"Authorization":"Bearer "+admin["token"]}
+                body={"username":"created","password":"a-test-password","role":"admin"}
+                self.assertEqual(client.post("/api/users",headers=headers,json=body).status_code,403)
+                self.assertEqual(client.post("/api/users",headers=headers,json={**body,"role":"player"}).status_code,200)
+                self.assertEqual(client.patch("/api/users/alice",headers=headers,json={"role":"admin"}).status_code,403)
                 self.assertEqual(client.patch("/api/users/admin2",headers=headers,json={"disabled":True}).status_code,403)
                 self.assertEqual(client.delete("/api/users/admin2",headers=headers).status_code,403)
                 self.assertEqual(client.patch("/api/users/alice",headers=headers,json={"disabled":True}).status_code,200)
