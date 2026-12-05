@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0b0e16">
   <title>Aetherloom · 游戏大厅</title>
   <link rel="stylesheet" href="desktop.css">
+  <script src="i18n.js" defer></script>
   <script src="desktop.js" defer></script>
 </head>
 <body>
@@ -55,6 +56,7 @@
       </nav>
 
       <div class="header-actions">
+        <select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select>
         <nav class="utility-nav" aria-label="辅助功能">
           <button class="icon-button" type="button" data-page="logs" aria-label="运行记录" title="运行记录"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="activity-dot" aria-hidden="true"></span></button>
           <button class="icon-button" type="button" data-page="settings" aria-label="设置" title="设置"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
@@ -149,11 +151,11 @@
         <section class="page-section"><div class="section-heading"><div><h2>离线角色</h2><p>选择当前角色，或编辑、复制 UUID。删除前请确认对应存档身份。</p></div></div><div id="roles" class="stack-list"></div></section>
         <div class="two-column">
           <form id="roles-form" class="form-section">
-            <div class="section-heading"><div><h2>保存离线角色</h2><p>名称须为 1–16 位英文字母、数字或下划线。</p></div></div>
+            <div class="section-heading"><div><h2 id="role-form-title">创建离线角色</h2><p>名称须为 1–16 位英文字母、数字或下划线。</p></div></div>
             <input name="id" type="hidden">
             <label>离线玩家名<input name="name" required maxlength="16" autocomplete="off"></label>
             <label>UUID<input name="uuid" placeholder="留空将自动生成" autocomplete="off"></label>
-            <div class="form-actions"><button class="primary">保存离线角色</button></div>
+            <div class="form-actions"><button id="role-create" class="primary">创建离线角色</button><button type="button" id="role-cancel" hidden>取消编辑</button></div>
           </form>
           <form id="skin-form" class="form-section">
             <div class="section-heading"><div><h2>LittleSkin 皮肤绑定</h2><p>绑定到当前离线角色；多角色账号需填写角色名。</p></div></div>
@@ -276,7 +278,11 @@
 
   <section id="task-progress" hidden aria-label="任务进度"><div><span id="task-status"></span><output id="task-percent"></output></div><progress id="progress" max="100" aria-label="启动或同步进度"></progress></section>
   <dialog id="instance-icons"><h2>选择实例图标</h2><div id="icon-grid" class="icon-grid"></div><form method="dialog"><button>关闭</button></form></dialog>
-  <dialog id="room-members"><h2 id="member-title">房间成员</h2><div id="member-list"></div><form method="dialog"><button>关闭</button></form></dialog>
+  <dialog id="room-members" class="members-dialog" aria-labelledby="member-title">
+    <header class="member-dialog-header"><div><div class="member-kicker">房间成员</div><h2 id="member-title"></h2></div><span id="member-count" class="chip"></span></header>
+    <div id="member-list" class="member-list"></div>
+    <form method="dialog" class="member-dialog-footer"><button>关闭</button></form>
+  </dialog>
   <dialog id="login">
     <form id="login-form">
       <div class="dialog-brand"><img src="mark.png" alt=""><span>AETHERLOOM ACCOUNT</span></div>

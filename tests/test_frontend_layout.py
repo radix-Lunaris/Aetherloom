@@ -17,7 +17,7 @@ class FrontendLayoutContractTests(unittest.TestCase):
         for path in re.findall(r'\b(?:src|href)="([^"#]+)"', html):
             if "://" in path or path.startswith("data:") or path in {"./", "/"}:
                 continue
-            target = (ASSETS / folder / path.split("?", 1)[0]).resolve()
+            target = (ASSETS / ("desktop_ui" if path == "i18n.js" else folder) / path.split("?", 1)[0]).resolve()
             self.assertTrue(target.is_file(), f"Missing local asset: {target}")
             self.assertTrue(target.is_relative_to(ASSETS.resolve()))
         return html
@@ -47,7 +47,7 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertIn('id="appearance-slot"', html)
         script = (ASSETS / "panel" / "panel.js").read_text(encoding="utf-8")
         self.assertIn('el("appearance-slot").append(el("appearance"))', script)
-        self.assertIn('preferences:"设置"', script)
+        self.assertIn('preferences:t("设置")', script)
 
     def test_panel_dynamic_controls_remain_present(self):
         html = (ASSETS / "panel" / "index.html").read_text(encoding="utf-8")

@@ -105,6 +105,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         @app.get('/')
         def panel():
             return FileResponse(static/'index.html')
+        @app.get('/i18n.js')
+        def locale_catalog():
+            return FileResponse(static.parent/'desktop_ui'/'i18n.js', media_type='application/javascript')
+
         @app.get('/panel.js')
         def panel_js():
             return FileResponse(static/'panel.js', media_type='application/javascript')

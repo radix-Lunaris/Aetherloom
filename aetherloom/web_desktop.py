@@ -147,7 +147,7 @@ class Desktop:
                                         for room,binding in self.data.get("room_bindings",{}).items()},
                         pending_rooms=[room for room,b in self.data.get("room_bindings",{}).items() if b.get("world") and (Path(b["world"])/".aetherloom/pending-session.json").is_file()],
                         busy=bool(self.job or self.process), task_active=bool(self.job), progress=self.progress, network=self._network(), logs=self.logs,
-                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","accent","background_opacity","transfer_workers","log_level","host_presets")},
+                        settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","language","accent","background_opacity","transfer_workers","log_level","host_presets")},
                         physical_memory=(physical_memory_mib() or (16384,16384))[0])
 
     def invoke(self, action, payload):
@@ -158,7 +158,7 @@ class Desktop:
             "stop": self._stop, "bind": self._bind, "select_room": self._select_room, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
             "worlds": self._worlds, "publish": self._publish, "room_admin": self._room_admin, "face": self._face, "download": self._download, "prune": self._prune,
             "recovery": self._online, "java": self._pick_java, "java_scan": self._java_scan, "java_download": self._java_download,
-            "export": self._export, "nat": self._probe, "skin": self._skin,
+            "language": self._language, "export": self._export, "nat": self._probe, "skin": self._skin,
         }
         try:
             return {"value": handlers[action](payload)}
@@ -267,6 +267,10 @@ class Desktop:
                     raise ValueError("离线角色不存在")
                 self.data["desktop_role"] = key
             else:
+                if mode == "create":
+                    key = None
+                elif mode == "edit" and key not in roles:
+                    raise ValueError("离线角色不存在")
                 name = body["name"].strip()
                 if not re.fullmatch(r"[A-Za-z0-9_]{1,16}",name):
                     raise ValueError("离线名称须为 1–16 个英文字母、数字或下划线")
@@ -281,11 +285,21 @@ class Desktop:
                 roles[new] = {**old,"name":name,"avatar":avatar}
                 self.data["desktop_role"] = new
             self._save()
+            return {"id": self.data["desktop_role"]}
+
+    def _language(self, body):
+        language = body.get("language")
+        if language not in ("zh-CN", "en", "ja"):
+            raise ValueError("未知界面语言")
+        with self.lock:
+            self.data["language"] = language
+            self._save()
+        return language
 
     def _settings(self, body):
         with self.lock:
             self._idle()
-            allowed = {*OPTIONS,"url","theme","accent","background_opacity","transfer_workers","log_level","host_presets"}
+            allowed = {*OPTIONS,"url","theme","language","accent","background_opacity","transfer_workers","log_level","host_presets"}
             if body.keys()-allowed:
                 raise ValueError("未知设置")
             if "accent" in body and not __import__("re").fullmatch(r"#[0-9a-fA-F]{6}",str(body["accent"])):

@@ -574,7 +574,7 @@ form .check-label { min-height: 40px; display: flex; align-items: center; align-
 #room-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-top: 14px; }
 #room-list > button, #room-list > .room-meta { grid-column: 1 / -1; justify-self: start; }
 .room-card, .network-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-strong); }
-.room-card.selected { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent), 0 8px 28px var(--accent-soft); }
+.room-card.selected { border-color: var(--accent); box-shadow: 0 8px 28px var(--accent-soft); }
 .room-header, .room-actions, .room-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .room-header { justify-content: space-between; align-items: flex-start; }
 .room-header h2 { max-width: 100%; overflow-wrap: anywhere; font-size: 16px; font-weight: 630; }
@@ -756,7 +756,8 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
 
 :root { --world-image: .38; --selected-surface: color-mix(in srgb,var(--accent) 19%,var(--surface-strong)); }
 html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in srgb,var(--accent) 22%,var(--surface-strong)); }
-.row.selected, .room-card.selected { background:var(--selected-surface); border:1px solid var(--accent); box-shadow:inset 4px 0 var(--accent); }
+.selectable-row:not(.room-card) { padding-inline:12px; border:1px solid transparent; border-radius:12px; }
+.row.selected, .room-card.selected { background:var(--selected-surface); border:1px solid var(--accent); box-shadow:none; }
 .row.selected strong, .room-card.selected h2 { color:var(--text); }
 .selectable-row, .room-card { transition:background .16s,border-color .16s,box-shadow .16s; }
 .selectable-row { cursor:pointer; }
@@ -773,3 +774,20 @@ html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in s
 #task-progress progress { width:100%; height:6px; accent-color:var(--accent); }
 body:has(#task-progress:not([hidden])) .main-area { padding-bottom:58px; }
 #member-list .row { margin:10px 0; }
+
+.language-switch { width:auto; min-width:96px; min-height:36px; padding-inline:9px; }
+.members-dialog { width:min(670px,calc(100vw - 36px)); overflow:hidden; }
+.member-dialog-header { display:flex; gap:16px; align-items:center; justify-content:space-between; padding:23px 24px 18px; border-bottom:1px solid var(--line); }
+.member-dialog-header h2 { font-size:clamp(19px,3vw,26px); overflow-wrap:anywhere; }
+.member-kicker { color:var(--muted); margin-bottom:5px; font-size:12px; }
+.member-list { display:grid; gap:9px; padding:16px 24px; max-height:min(56vh,470px); overflow:auto; }
+.member-card { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:12px; border:1px solid var(--line); border-radius:13px; background:var(--surface-quiet); }
+.member-card .account-face { width:39px; height:39px; flex:none; }
+.member-identity { display:grid; gap:1px; min-width:0; flex:1 1 112px; overflow-wrap:anywhere; }
+.member-identity small { color:var(--muted); }
+.member-controls { display:flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; }
+.member-controls select { width:auto; min-height:35px; }
+.member-controls button { min-height:35px; padding:6px 10px; }
+.member-controls .danger-action { color:var(--danger); }
+.member-dialog-footer { display:flex; justify-content:flex-end; padding:13px 24px; border-top:1px solid var(--line); }
+.member-dialog-footer button { min-width:90px; }
