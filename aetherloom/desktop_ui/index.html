@@ -276,7 +276,11 @@
     </main>
   </div>
 
-  <section id="task-progress" hidden aria-label="任务进度"><div><span id="task-status"></span><output id="task-percent"></output></div><progress id="progress" max="100" aria-label="启动或同步进度"></progress></section>
+  <section id="task-progress" hidden aria-label="任务进度">
+    <div class="task-progress-header"><strong id="task-status"></strong><output id="task-percent"></output></div>
+    <p id="task-detail" hidden></p>
+    <progress id="progress" max="100" aria-label="启动或同步进度"></progress>
+  </section>
   <dialog id="online-confirm" aria-labelledby="online-confirm-title" aria-describedby="online-confirm-world online-confirm-note">
     <h2 id="online-confirm-title">确认在线启动当前世界？</h2>
     <p id="online-confirm-world"></p>

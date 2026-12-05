@@ -4,6 +4,7 @@ from math import ceil
 import os
 from pathlib import Path
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
@@ -82,14 +83,15 @@ class Window(ctk.CTk):
         self.account=Button(top,text="登录软件账号",command=self.account_menu)
         self.account.pack(side="right",padx=15,pady=8)
         self.progress_panel=ctk.CTkFrame(self)
-        self.progress_panel.grid(row=1,column=0,columnspan=2,sticky="ew",padx=12,pady=6)
+        self.progress_panel.grid(row=3,column=1,sticky="e",padx=12,pady=8)
+        self.progress_panel.grid_remove()
         self.progress_panel.grid_columnconfigure(0,weight=1)
-        self.progress_text=ctk.CTkLabel(self.progress_panel,text="准备就绪",anchor="w")
+        self.progress_text=ctk.CTkLabel(self.progress_panel,text="准备就绪",anchor="w",justify="left",width=268,wraplength=268)
         self.progress_text.grid(row=0,column=0,sticky="ew",padx=12)
         self.percent=ctk.CTkLabel(self.progress_panel,text="0%")
         self.percent.grid(row=0,column=1,padx=15)
-        self.progress_bar=ctk.CTkProgressBar(self.progress_panel,height=7)
-        self.progress_bar.grid(row=1,column=0,columnspan=2,sticky="ew",padx=12,pady=(2,8))
+        self.progress_bar=ctk.CTkProgressBar(self.progress_panel,height=5,width=150)
+        self.progress_bar.grid(row=1,column=0,sticky="w",padx=12,pady=(3,9))
         self.progress_bar.set(0)
         left=ctk.CTkFrame(self,width=215)
         left.grid(row=2,column=0,sticky="ns",padx=(10,4),pady=8)
@@ -121,6 +123,9 @@ class Window(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW",self.shutdown)
         self.after(50,self.tick)
         self.after(200,lambda:self.call(self.controller._restore))
+        if "--smoke-test" not in sys.argv:
+            self.after(0,self.controller.start_nat_monitor)
+        self.bind("<Destroy>",self._stop_nat_monitor,add="+")
         self.after(5000,self.refresh)
         self.show("home")
 
@@ -208,7 +213,7 @@ class Window(ctk.CTk):
         self.world_rows=ctk.CTkFrame(self.pages["rooms"],fg_color="transparent")
         self.world_rows.pack(fill="x")
         row=self.row(self.pages["network"])
-        self.action(row,"重新检测 NAT",lambda:self.invoke("nat"))
+        self.nat_button=self.action(row,"重新检测 NAT",lambda:self.invoke("nat"))
         self.action(row,"停止共享会话",lambda:self.invoke("stop"))
         self.network_box=ctk.CTkTextbox(self.pages["network"],height=510)
         self.network_box.pack(fill="both",expand=True,padx=15,pady=12)
@@ -436,7 +441,8 @@ class Window(ctk.CTk):
         note = ctk.CTkLabel(content, text="正在确认 Host 名额…", anchor="w")
         note.pack(fill="x", padx=16)
         progress = ctk.CTkProgressBar(content, height=5)
-        progress.pack(fill="x", padx=16, pady=(12, 6))
+        progress.configure(width=150)
+        progress.pack(anchor="w", padx=16, pady=(12, 6))
         controls = ctk.CTkFrame(content, fg_color="transparent")
         controls.pack(fill="x", padx=11, pady=(0, 7))
         user = (self.state_data.get("user") or {}).get("name")
@@ -617,13 +623,10 @@ class Window(ctk.CTk):
         self.room_hint.configure(text="在线房间："+(room["name"] if room else "未绑定"))
         self.offline.configure(state="disabled" if state["busy"] else "normal")
         self.online.configure(state="disabled" if state["busy"] else "normal")
-        phase=state["network"]["phase"]
-        text=phase.get("message") if state["busy"] else state["message"]
-        self.progress_text.configure(text=(text or state["message"])[:105])
-        percent=max(0,min(100,float(state["progress"].get("percent") or 0)))
-        current=self.progress_bar.get()
-        self.progress_bar.set(current+(percent/100-current)*.42 if abs(percent/100-current)>.002 else percent/100)
-        self.percent.configure(text=f"{percent:.1f}%")
+        nat_busy=state["network"]["nat"].get("measuring",False)
+        self.nat_button.configure(text="测量中…" if nat_busy else "重新检测 NAT",
+                                  state="disabled" if nat_busy else "normal")
+        self.render_task(state["task"])
         selection=(state["root"],state["version"])
         if self.signatures.get("settings")!=selection:
             self.signatures["settings"]=selection
@@ -705,6 +708,42 @@ class Window(ctk.CTk):
             elif line.startswith("网络类型") and net["nat"].get("subtype","").startswith("sym"):tag="warn"
             elif line.startswith("入站可达") and net["nat"].get("filtering") in ("eif","adf","adf_or_eif"):tag="good"
             if tag:textbox.tag_add(tag,f"{index}.0",f"{index}.end")
+    def render_task(self,task):
+        if not task["active"]:
+            if self.progress_bar.cget("mode")=="indeterminate":
+                self.progress_bar.stop()
+                self.progress_bar.configure(mode="determinate")
+            self.progress_panel.grid_remove()
+            return
+        self.progress_panel.grid()
+        progress=task["progress"]
+        message=task["message"]
+        if task["pid"] is not None:
+            message+=f"\n游戏进程 {task['pid']} 已启动"
+        if progress.get("unit")=="bytes" and (progress["total"] or progress["stage"]=="transfer"):
+            message+=f"\n{progress['done']/1e6:.2f} MB / {progress['total']/1e6:.2f} MB"
+        elif progress.get("unit") in ("files","blocks") and progress["total"]:
+            unit="文件" if progress["unit"]=="files" else "数据块"
+            message+=f"\n{progress['done']} / {progress['total']} 个{unit}"
+        if progress.get("workers"):
+            message+=f" · {progress['workers']} 线程"
+        self.progress_text.configure(text=message)
+        percent=progress.get("percent")
+        self.percent.configure(text="" if percent is None else f"{percent:.1f}%")
+        if percent is None:
+            if self.progress_bar.cget("mode")!="indeterminate":
+                self.progress_bar.configure(mode="indeterminate")
+                self.progress_bar.start()
+        else:
+            if self.progress_bar.cget("mode")!="determinate":
+                self.progress_bar.stop()
+                self.progress_bar.configure(mode="determinate")
+            self.progress_bar.set(percent/100)
+
+    def _stop_nat_monitor(self,event):
+        if event.widget is self:
+            self.controller.stop_nat_monitor()
+
     def refresh(self):
         if self.controller.api and not self.calls:self.invoke("refresh")
         self.after(5000,self.refresh)

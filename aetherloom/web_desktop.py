@@ -22,6 +22,8 @@ from .shared_session import OfflineInspection, SharedSession, assets, repair
 DEFAULT_URL = "https://artherlink.superyk7hero.online:47192"
 OPTIONS = ("java", "java_mode", "run", "memory", "window_width", "window_height", "fullscreen", "icon", "isolation")
 TERMINAL = {"ended", "closed", "reset"}
+NAT_INTERVAL = 5 * 60
+TASK_NOTICE_SECONDS = 5
 
 
 class Desktop:
@@ -46,6 +48,11 @@ class Desktop:
         self.streams = {}
         self.metrics = {}
         self.nat = {}
+        self.nat_wake = threading.Event()
+        self.nat_stop = threading.Event()
+        self.nat_monitor = None
+        self.task_until = 0
+        self.task_message = ""
         self.presence_device = secrets.token_hex(16)
         self.presence_room = None
         self.presence_count = None
@@ -93,7 +100,16 @@ class Desktop:
             if kind == "process":
                 self.process = value
                 self.game_log = getattr(value, "aetherloom_log_path", None)
+                if value is not None:
+                    self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
+                    self._note(f"游戏进程 {value.pid} 已启动")
+                    if not self.phase:
+                        self.task_message = "Minecraft 已启动"
             elif kind == "session":
+                if value.get("phase") != self.phase.get("phase"):
+                    if value.get("phase") != "complete":
+                        self.progress = {}
+                    self.task_message = value.get("message", "")
                 self.phase = value
             elif kind == "progress":
                 self.progress = value
@@ -107,6 +123,21 @@ class Desktop:
                     self.streams[key] = value
             else:
                 self._note(value)
+                if kind == "status" and self.job:
+                    self.task_message = self.message
+                    if self.progress.get("stage") == "complete" and self.phase.get("phase") != "complete":
+                        self.progress = {}
+
+    def _task(self):
+        phase = self.phase.get("phase")
+        active = bool(self.job and phase not in ("ready", "active")) or time.monotonic() < self.task_until
+        progress = self.progress
+        return {
+            "active": active,
+            "message": progress.get("message") or self.task_message or self.message,
+            "progress": progress,
+            "pid": self.process.pid if self.process and not progress else None,
+        }
 
     def _network(self):
         from .network_status import human_bytes
@@ -146,7 +177,7 @@ class Desktop:
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
                         pending_rooms=[room for room,b in self.data.get("room_bindings",{}).items() if b.get("world") and (Path(b["world"])/".aetherloom/pending-session.json").is_file()],
-                        busy=bool(self.job or self.process), task_active=bool(self.job), progress=self.progress, network=self._network(), logs=self.logs,
+                        busy=bool(self.job or self.process), task=self._task(), network=self._network(), logs=self.logs,
                         settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","language","accent","background_opacity","transfer_workers","log_level","host_presets")},
                         physical_memory=(physical_memory_mib() or (16384,16384))[0])
 
@@ -178,6 +209,8 @@ class Desktop:
             self.job = object()
             self.progress = {}
             self.phase = {}
+            self.task_until = 0
+            self.task_message = "正在准备"
             self._note("正在准备")
         def worker():
             try:
@@ -188,10 +221,14 @@ class Desktop:
             except Exception as error:
                 with self.lock:
                     self._note(str(error))
+                    self.task_message = self.message
+                    self.progress = {}
+                    self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
             finally:
                 with self.lock:
                     self.job = None
-                    self.progress = {}
+                    if self.progress.get("stage") == "complete":
+                        self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
                     self.session = None
                     self.streams.clear()
                     self.metrics.update(speed_up=0, speed_down=0)
@@ -462,6 +499,7 @@ class Desktop:
     def _offline(self, _body):
         binding = self._binding()
         def start():
+            self._notify("status","正在检查本地游戏文件与 Java")
             java = self._java(binding)
             options = {}
             source = None
@@ -482,6 +520,7 @@ class Desktop:
                 source = OfflineSkinProfile(binding["name"], binding["uuid"], None,
                     {"meta":{"serverName":"Aetherloom Offline","feature.no_mojang_namespace":True},"skinDomains":[]})
                 options = {"skin_service":(source.issuer,source.metadata),"authlib_jar":assets()/"authlib-injector.jar"}
+            self._notify("status","正在启动 Minecraft")
             try:
                 game = launch(binding["root"],binding["version"],java,binding["name"],binding["run"],binding["memory"],
                               custom_uuid=binding["uuid"],options=binding,**options)
@@ -867,28 +906,50 @@ class Desktop:
         if target:
             export_log(target[0],self.directory/"logs",self.game_log)
 
+    def start_nat_monitor(self):
+        with self.lock:
+            if self.nat_monitor is None:
+                self.nat_monitor = threading.Thread(target=self._monitor_nat, daemon=True)
+                self.nat_monitor.start()
+
+    def stop_nat_monitor(self):
+        self.nat_stop.set()
+        self.nat_wake.set()
+
     def _probe(self, _body):
+        self.start_nat_monitor()
+        with self.lock:
+            if not self.nat.get("measuring"):
+                self.nat_wake.set()
+
+    def _monitor_nat(self):
         from .network_status import probe_nat
-        def probe():
-            from .vendor.craftlink.stun import STUN_SERVERS
+        from .vendor.craftlink.stun import STUN_SERVERS
+
+        while not self.nat_stop.is_set():
+            with self.lock:
+                self.nat_wake.clear()
+                self.nat = {**self.nat, "measuring": True}
+                url = self.api.url if self.api else self.data.get("url")
             servers = list(STUN_SERVERS)
-            url = self.api.url if self.api else self.data.get("url")
             if url:
                 try:
                     host = urlsplit(url).hostname
-                    ports = API(url,"")("/health").get("stun_ports", [])
-                    own = [(host,port) for port in ports if host and isinstance(port,int) and 0 < port < 65536]
+                    ports = API(url,"")("/health", timeout=3).get("stun_ports", [])
+                    own = [(host,port) for port in ports if host and type(port) is int and 0 < port < 65536]
                     servers = list(dict.fromkeys(own + servers))
-                except (ValueError,OSError):
+                except (ValueError, OSError):
                     pass
             try:
                 result = probe_nat(servers)
-            except (ValueError,OSError) as error:
-                self._note("NAT 探测失败：" + str(error))
-                return
-            with self.lock:
-                self.nat = result
-        threading.Thread(target=probe,daemon=True).start()
+            except (ValueError, OSError, RuntimeError) as error:
+                event("nat.failed", message=str(error))
+                with self.lock:
+                    self.nat = {**self.nat, "measuring": False, "failed": True}
+            else:
+                with self.lock:
+                    self.nat = {**result, "measuring": False, "measured_at": time.time()}
+            self.nat_wake.wait(NAT_INTERVAL)
 
     def _skin(self, body):
         key = self.data["desktop_role"]
@@ -945,6 +1006,7 @@ def main():
     result = []
     def start():
         if not smoke:
+            controller.start_nat_monitor()
             controller._restore()
             return
         try:
@@ -961,6 +1023,7 @@ def main():
     try:
         webview.start(start,gui="edgechromium",private_mode=True)
     finally:
+        controller.stop_nat_monitor()
         close()
     if smoke and not result:
         raise RuntimeError("WebView2 did not render a launcher snapshot")

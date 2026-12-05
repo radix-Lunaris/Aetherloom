@@ -263,6 +263,8 @@ function drawNetwork(){
  field(t("实时速度"),"↑ "+bytes(metrics.speed_up)+"/s　↓ "+bytes(metrics.speed_down)+"/s");
  field(t("累计流量"),"↑ "+trade("up")+"　↓ "+trade("down"));
  field(t("公网映射"),nat.public);
+ const measured=nat.measured_at?new Date(nat.measured_at*1000).toLocaleTimeString(document.documentElement.lang):"";
+ field(t("NAT 测量"),nat.measuring?t("测量中…"):nat.failed?t("最近一次测量失败")+(measured?" · "+measured:""):measured||t("未测量"));
  summary.append(node("h2",t("运行状态")),grid);
  const connections=node("section",null,"network-card network-peer-list");
  connections.append(node("h2",t("对端连接")));
@@ -280,6 +282,31 @@ function drawNetwork(){
 }
 function openLogin(){
  const form=el("login-form");form.elements.url.value=state.settings.url;el("login").showModal();form.elements.username.focus();
+}
+function drawTask(task){
+ const progress=task.progress, percent=progress.percent;
+ const quantity=new Intl.NumberFormat(document.documentElement.lang,{minimumFractionDigits:2,maximumFractionDigits:2});
+ const details=[];
+ let title=t(task.message);
+ if(progress.stage==="transfer"){
+  if(progress.operation==="download")title=t("增量下载");
+  else if(progress.operation==="upload"||progress.operation==="recovery")title=t("增量上传");
+  else if(progress.operation==="java")title=t("下载 Java");
+ }
+ if(progress.unit==="bytes"&&(progress.total>0||progress.stage==="transfer")){
+  details.push(quantity.format(progress.done/1e6)+" MB / "+quantity.format(progress.total/1e6)+" MB");
+ }
+ if(progress.workers)details.push(t("{count} 线程").replace("{count}",progress.workers));
+ if(progress.total>0&&["files","blocks"].includes(progress.unit)){
+  details.push(progress.done+" / "+progress.total+" "+t(progress.unit==="files"?"个文件":"个数据块"));
+ }
+ if(task.pid!=null)details.push(t("游戏进程 {pid} 已启动").replace("{pid}",task.pid));
+ el("task-progress").hidden=!task.active;
+ el("task-status").textContent=title;
+ el("task-detail").textContent=details.join(" · ");
+ el("task-detail").hidden=!details.length;
+ el("task-percent").textContent=percent==null?"":Number(percent).toFixed(1)+"%";
+ if(percent==null)el("progress").removeAttribute("value");else el("progress").value=percent;
 }
 function draw(){
  patch("account",state.user,()=>{
@@ -307,11 +334,10 @@ function draw(){
  const room=state.user&&roomBinding?.root===state.root&&roomBinding?.version===state.version&&state.rooms.find(r=>r.id===state.room&&r.membership_role);
  el("quick-room").textContent=(room?(room.name||room.id):t("未绑定"))+" ▸";el("quick-room").classList.toggle("unbound",!room);
  el("status").textContent=t(state.network.phase.message&&state.busy?state.network.phase.message:state.message);
- const percent=state.progress.percent;
- el("task-progress").hidden=!state.task_active;
- if(percent==null)el("progress").removeAttribute("value");else el("progress").value=percent;
- el("task-status").textContent=el("status").textContent;
- el("task-percent").textContent=percent==null?"":Number(percent).toFixed(1)+"%";
+ patch("task",state.task,()=>drawTask(state.task));
+ const natButton=document.querySelector('[data-action=nat]');
+ natButton.disabled=Boolean(state.network.nat.measuring);
+ natButton.textContent=t(natButton.disabled?"测量中…":"测量 NAT");
  document.querySelector('[data-action=offline]').disabled=state.busy;
  document.querySelector('[data-action=online]').disabled=state.busy||!room;
  patch("settings",[state.settings,state.version,state.root],()=>{

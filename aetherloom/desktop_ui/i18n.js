@@ -560,7 +560,36 @@ QUICK ACTIONS|QUICK ACTIONS|クイック操作
 正在确认 Host 名额…|Checking Host availability…|ホスト枠を確認しています…
 确认启动|Start now|今すぐ起動
 确认启动（{seconds}s）|Start now ({seconds}s)|今すぐ起動（{seconds}秒）
-请先选择共享房间|Select a shared room first.|先に共有ルームを選択してください。`;
+请先选择共享房间|Select a shared room first.|先に共有ルームを選択してください。
+NAT 测量|NAT test|NAT 測定
+测量中…|Testing…|測定中…
+最近一次测量失败|Last test failed|前回の測定に失敗
+正在计算存档 SHA-256|Preparing world SHA-256 checks|ワールドの SHA-256 計算を準備中
+计算存档 SHA-256|Calculating world SHA-256|ワールドの SHA-256 を計算中
+校验本地数据块 SHA-256|Verifying local blocks by SHA-256|ローカルブロックの SHA-256 を検証中
+比对云端缺失块|Checking which blocks are missing in the cloud|クラウドに不足しているブロックを確認中
+增量上传|Uploading changed blocks|差分をアップロード中
+增量下载|Downloading changed blocks|差分をダウンロード中
+下载 Java|Downloading Java|Java をダウンロード中
+个文件|files|ファイル
+个数据块|blocks|ブロック
+{count} 线程|{count} threads|{count} スレッド
+正在验证并提交云端版本|Verifying and committing the cloud version|クラウド版を検証して確定中
+正在获取权威版本清单|Loading the authoritative save manifest|確定済みセーブの一覧を取得中
+重建并验证文件|Rebuilding and verifying files|ファイルを再構築して検証中
+安全替换世界文件|Applying verified world files|検証済みワールドファイルを反映中
+权威存档提交成功|Cloud save committed|クラウドセーブを確定しました
+权威存档校验与下载完成|Cloud save downloaded and verified|クラウドセーブのダウンロードと検証が完了
+恢复候选上传完成|Recovery candidate uploaded|復元候補をアップロードしました
+正在检查本地游戏文件与 Java|Checking local game files and Java|ゲームファイルと Java を確認中
+正在启动 Minecraft|Starting Minecraft|Minecraft を起動中
+Minecraft 已启动|Minecraft started|Minecraft を起動しました
+游戏进程 {pid} 已启动|Game process {pid} started|ゲームプロセス {pid} を起動しました
+正在加载指定世界，等待 Agent 与 LAN 就绪|Loading the selected world and waiting for the Agent and LAN|ワールドを読み込み、Agent と LAN の準備を待機中
+正在启动游戏；等待连接与身份确认|Starting the game and waiting for connection and identity checks|ゲームを起動し、接続と認証を待機中
+正在校验并同步云端权威存档|Verifying and syncing the authoritative cloud save|確定済みクラウドセーブを検証して同期中
+权威存档同步完成，正在校验玩家数据并启动世界|Save synced. Checking player data and starting the world|同期完了。プレイヤーデータを確認してワールドを起動中
+游戏已保存，正在等待存档关闭并上传|Saved. Waiting for world files to close before uploading|保存完了。ファイルを閉じてからアップロードします`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});

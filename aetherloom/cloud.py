@@ -18,7 +18,7 @@ from .parallel import DEFAULT_TRANSFER_WORKERS,transfer,transfer_workers
 class API:
     def __init__(self,url,token):self.url,self.token=url.rstrip('/'),token
 
-    def __call__(self,path,body=None,method=None,headers=None,raw=False):
+    def __call__(self,path,body=None,method=None,headers=None,raw=False,timeout=60):
         h={'Authorization':'Bearer '+self.token,**(headers or {})}
         if isinstance(body,bytes):data=body
         elif body is not None:data=json.dumps(body).encode();h['Content-Type']='application/json'
@@ -27,7 +27,7 @@ class API:
         started=time.monotonic()
         event('api.request',trace='/blobs/' in path,method=request.get_method(),path=path,bytes=len(data or b''))
         try:
-            with urllib.request.urlopen(request,timeout=60) as response:
+            with urllib.request.urlopen(request,timeout=timeout) as response:
                 result=response.read(4*1024*1024+1) if raw else json.load(response)
                 if raw and len(result)>4*1024*1024:raise ValueError('下载数据块超过4MiB')
                 event('api.response',trace='/blobs/' in path,method=request.get_method(),path=path,status=response.status,elapsed_ms=round((time.monotonic()-started)*1000))
@@ -89,14 +89,14 @@ class CloudWorld:
                 missing.extend(result)
                 report.emit('compare',min(offset+4096,len(hashes)),len(hashes),35,40,'blocks','比对云端缺失块')
             total=sum(sizes[h] for h in missing);sent=0
-            report.emit('transfer',0,total,40,95,message='仅上传云端缺失的数据块')
+            report.emit('transfer',0,total,40,95,message='增量上传',workers=self.workers if total else None)
             def upload_block(h):
                 data=(self.cache.root/'blobs'/h[:2]/h).read_bytes()
                 headers={'X-Recovery':recovery} if recovery else {'X-Lease':lease['token'],'X-Epoch':str(lease['epoch'])}
                 self.api(base+'/blobs/'+h,data,method='PUT',headers=headers)
                 return len(data)
             for size in transfer(missing,upload_block,self.workers):
-                sent+=size;report.emit('transfer',sent,total,40,95,message=f'增量上传 · {self.workers}线程')
+                sent+=size;report.emit('transfer',sent,total,40,95,message='增量上传',workers=self.workers)
             report.emit('commit',1,1,95,99,'steps','正在验证并提交云端版本')
             if recovery:version=self.api(base+'/recoveries',dict(ticket=recovery,parent=parent,manifest=manifest))['candidate']
             else:version=self.api(base+'/commit',dict(lease,parent=parent,manifest=manifest))['version']
@@ -136,9 +136,9 @@ class CloudWorld:
                         self.cache.put_blob(data)
                         valid=True
             if not valid:missing.append(h)
-            checked+=sizes[h];report.emit('verify',checked,total,5,20,message='校验本地数据块缓存')
+            checked+=sizes[h];report.emit('verify',checked,total,5,20,message='校验本地数据块 SHA-256')
         transfer_total=sum(sizes[h] for h in missing);received=0
-        report.emit('transfer',0,transfer_total,20,70,message='仅下载本地缺失的数据块')
+        report.emit('transfer',0,transfer_total,20,70,message='增量下载',workers=self.workers if transfer_total else None)
         def download_block(h):
             data=self.api('/api/rooms/'+room+'/blobs/'+h,raw=True)
             if len(data)!=sizes[h] or hashlib.sha256(data).hexdigest()!=h:raise ValueError('云端数据块校验失败')
@@ -146,7 +146,7 @@ class CloudWorld:
             return len(data)
         for size in transfer(missing,download_block,self.workers):
             received+=size
-            report.emit('transfer',received,transfer_total,20,70,message=f'增量下载 · {self.workers}线程')
+            report.emit('transfer',received,transfer_total,20,70,message='增量下载',workers=self.workers)
         def progress(stage,done,total):
             report.emit(stage,done,total,70 if stage=='assemble' else 90,90 if stage=='assemble' else 99,
                         'bytes' if stage=='assemble' else 'files','重建并验证文件' if stage=='assemble' else '安全替换世界文件')
