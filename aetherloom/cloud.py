@@ -15,8 +15,17 @@ from .transfer import TransferProgress
 from .parallel import DEFAULT_TRANSFER_WORKERS,transfer,transfer_workers
 
 
+class APIError(ValueError):
+    def __init__(self,status,detail):
+        self.status,self.detail=status,detail
+        message=detail.get("message") if isinstance(detail,dict) else detail
+        super().__init__(message if isinstance(message,str) else f"HTTP {status}")
+
+
 class API:
-    def __init__(self,url,token):self.url,self.token=url.rstrip('/'),token
+    def __init__(self,url,token):
+        self.url,self.token=url.rstrip('/'),token
+        self.on_unauthorized=None
 
     def __call__(self,path,body=None,method=None,headers=None,raw=False,timeout=60):
         h={'Authorization':'Bearer '+self.token,**(headers or {})}
@@ -35,8 +44,10 @@ class API:
         except urllib.error.HTTPError as e:
             event('api.error',method=request.get_method(),path=path,status=e.code)
             try:detail=json.load(e).get('detail',str(e))
-            except Exception:detail=str(e)
-            raise ValueError(str(detail)) from None
+            except (ValueError,TypeError,AttributeError):detail=str(e)
+            if e.code==401 and self.on_unauthorized:
+                self.on_unauthorized()
+            raise APIError(e.code,detail) from None
 
 
 class LeaseGuard:

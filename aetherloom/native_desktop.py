@@ -604,6 +604,17 @@ class Window(ctk.CTk):
         if not self.winfo_exists():return
         state=self.controller.snapshot()
         self.state_data=state
+        failure=state.get("login_error")
+        if failure and self.signatures.get("login-error")!=failure["attempt"]:
+            self.signatures["login-error"]=failure["attempt"]
+            lines=[failure["message"]]
+            if failure.get("reason"):
+                lines.append("封禁原因："+failure["reason"])
+            if failure.get("code")=="account_banned":
+                expires=failure.get("expires_at")
+                lines.append(time.strftime("将于 %Y-%m-%d %H:%M 解封",time.localtime(expires))
+                             if expires is not None else "账号已被永久封禁")
+            messagebox.showerror("登录失败","\n".join(lines),parent=self)
         self.role_value.set(state.get("role") or "")
         self.version_value.set(state.get("version") or "")
         for key,value,draw in (

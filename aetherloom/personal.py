@@ -7,9 +7,15 @@ import time
 
 from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from .management import audit, check_change_budget, password_hash
+from .management import ACCOUNT_ENABLED, audit, check_change_budget, password_hash
 
 AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
+
+
+def avatar_for_role(role, avatar):
+    if role == "root":
+        return avatar if avatar in AVATARS[1:] else "root"
+    return avatar if avatar in AVATARS else "initial"
 
 
 class Profile(BaseModel):
@@ -42,7 +48,9 @@ CREATE TABLE IF NOT EXISTS panel_handoffs(ticket TEXT PRIMARY KEY, source TEXT, 
 def personal(store, user):
     with store.connect() as c:
         row = c.execute("SELECT nickname,email,avatar FROM personal_profiles WHERE actor=?", (user["name"],)).fetchone()
-    return {"name":user["name"], "role":user["role"], **(dict(row) if row else dict(nickname="", email="", avatar="initial"))}
+    profile = dict(row) if row else dict(nickname="", email="")
+    profile["avatar"] = avatar_for_role(user["role"], profile.get("avatar"))
+    return {"name":user["name"], "role":user["role"], **profile}
 
 
 def install(app, store, authenticated, panel):
@@ -54,7 +62,8 @@ def install(app, store, authenticated, panel):
     @app.put("/api/me/profile")
     def profile(body: Profile, user=Depends(authenticated)):
         name, email = body.nickname.strip(), body.email.strip()
-        if any(ord(char) < 32 for char in name) or body.avatar not in AVATARS:
+        allowed = (*AVATARS[1:], "root") if user["role"] == "root" else AVATARS
+        if any(ord(char) < 32 for char in name) or body.avatar not in allowed:
             raise ValueError("昵称或头像无效")
         if email and (not re.fullmatch(r"[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+", email) or ".." in email):
             raise ValueError("请输入有效的邮箱地址")
@@ -106,10 +115,12 @@ def install(app, store, authenticated, panel):
         ttl = duration()
         with store.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            row = c.execute("""SELECT a.name,a.role FROM panel_handoffs h JOIN sessions s ON h.source=s.token
+            now = time.time()
+            row = c.execute(f"""SELECT a.name,a.role FROM panel_handoffs h JOIN sessions s ON h.source=s.token
                 JOIN accounts a ON a.name=s.actor LEFT JOIN account_settings p ON p.name=a.name
-                WHERE h.ticket=? AND h.expires>? AND s.expires>? AND COALESCE(p.disabled,0)=0""",
-                            (digest(body.ticket), time.time(), time.time())).fetchone()
+                LEFT JOIN account_bans b ON b.name=a.name
+                WHERE h.ticket=? AND h.expires>? AND s.expires>? AND {ACCOUNT_ENABLED}""",
+                            (digest(body.ticket),now,now,now)).fetchone()
             if not row:
                 raise HTTPException(401, "免密入口已过期，请从客户端重新打开")
             c.execute("DELETE FROM panel_handoffs WHERE ticket=?", (digest(body.ticket),))

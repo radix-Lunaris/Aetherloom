@@ -69,6 +69,61 @@ class ServerTests(unittest.TestCase):
                 pair.ends.clear()
                 self.assertFalse(room_status())
 
+    def test_account_suspensions_revoke_sessions_and_expire_without_reviving_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app=create_app(directory)
+            store=app.state.store
+            add_user(store,"root","root-password","root")
+            add_user(store,"player","player-password","player")
+            with TestClient(app) as client:
+                root={"Authorization":"Bearer "+client.post("/api/login",json={"username":"root","password":"root-password"}).json()["token"]}
+                credentials={"username":"player","password":"player-password"}
+                old={"Authorization":"Bearer "+client.post("/api/login",json=credentials).json()["token"]}
+                endpoint="/api/users/player"
+                self.assertEqual(client.patch(endpoint,headers=root,json={"disabled":True,"ban_minutes":0}).status_code,400)
+                self.assertEqual(client.get("/api/me",headers=old).status_code,200)
+                self.assertEqual(client.patch(endpoint,headers=root,json={"disabled":True,"ban_minutes":65,"ban_reason":"reason <test>"}).status_code,200)
+                self.assertEqual(client.get("/api/rooms",headers=old).status_code,401)
+                denied=client.post("/api/login",json=credentials)
+                self.assertEqual(denied.status_code,403)
+                detail=denied.json()["detail"]
+                self.assertEqual((detail["code"],detail["reason"]),("account_banned","reason <test>"))
+                self.assertIsInstance(detail["expires_at"],int)
+                wrong=client.post("/api/login",json={**credentials,"password":"wrong"})
+                self.assertEqual(wrong.status_code,401)
+                self.assertNotIn("reason <test>",wrong.text)
+                with store.connect() as db:
+                    db.execute("UPDATE account_bans SET expires=1 WHERE name='player'")
+                listing=next(row for row in client.get("/api/users",headers=root).json() if row["name"]=="player")
+                self.assertEqual((listing["disabled"],listing["ban_expires_at"]),(0,None))
+                self.assertEqual(client.get("/api/me",headers=old).status_code,401)
+                self.assertEqual(client.post("/api/login",json=credentials).status_code,200)
+
+                self.assertEqual(client.patch(endpoint,headers=root,json={"disabled":True}).status_code,200)
+                permanent=client.post("/api/login",json=credentials).json()["detail"]
+                self.assertEqual((permanent["reason"],permanent["expires_at"]),("",None))
+                self.assertEqual(client.patch(endpoint,headers=root,json={"disabled":False}).status_code,200)
+                self.assertEqual(client.post("/api/login",json=credentials).status_code,200)
+                self.assertEqual(client.delete(endpoint,headers=root).status_code,200)
+                deleted=client.post("/api/login",json=credentials)
+                self.assertEqual((deleted.status_code,deleted.json()["detail"]),(401,"账号不存在"))
+
+    def test_root_avatar_is_default_and_exclusive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app=create_app(directory)
+            add_user(app.state.store,"root","root-password","root")
+            add_user(app.state.store,"player","player-password","player")
+            with TestClient(app) as client:
+                def auth(name):
+                    session=client.post("/api/login",json={"username":name,"password":name+"-password"}).json()
+                    return {"Authorization":"Bearer "+session["token"]}
+                root,player=auth("root"),auth("player")
+                self.assertEqual(client.get("/api/me",headers=root).json()["avatar"],"root")
+                preset={"nickname":"","email":"","avatar":"root"}
+                self.assertEqual(client.put("/api/me/profile",headers=player,json=preset).status_code,400)
+                self.assertEqual(client.put("/api/me/profile",headers=root,json={**preset,"avatar":"grass"}).json()["avatar"],"grass")
+                self.assertEqual(client.put("/api/me/profile",headers=root,json=preset).json()["avatar"],"root")
+
     def test_auth_roles_and_lease_upload(self):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);s=app.state.store

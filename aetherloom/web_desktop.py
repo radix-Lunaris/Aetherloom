@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlsplit
 import webbrowser
 
-from .cloud import API, CloudWorld, LeaseGuard
+from .cloud import API, APIError, CloudWorld, LeaseGuard
 from .diagnostics import close, configure, event, export_log, safe, setup
 from .environment import describe, encode, validate
 from .game_accounts import GameAccounts, OfflineSkinProfile, dpapi, skin_metadata, skin_property
@@ -44,6 +44,9 @@ class Desktop:
         self.game_log = None
         self.api = None
         self.user = None
+        self.login_error = None
+        self.login_attempt = 0
+        self.session_notice = ""
         self.rooms = []
         self.streams = {}
         self.metrics = {}
@@ -172,6 +175,7 @@ class Desktop:
                                         for v in self.versions},
                         role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
+                        login_error=self.login_error, session_notice=self.session_notice,
                         bindings={room:{key:binding.get(key) for key in ("root","version","name","world")}
                                   for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
@@ -203,7 +207,7 @@ class Desktop:
         if self.job or (self.process and self.process.poll() is None):
             raise ValueError("请先结束当前游戏或任务")
 
-    def _work(self, operation, complete=None):
+    def _work(self, operation, complete=None, on_failure=None):
         with self.lock:
             self._idle()
             self.job = object()
@@ -221,6 +225,8 @@ class Desktop:
             except Exception as error:
                 with self.lock:
                     self._note(str(error))
+                    if on_failure:
+                        on_failure(error)
                     self.task_message = self.message
                     self.progress = {}
                     self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
@@ -373,16 +379,47 @@ class Desktop:
         parts = urlsplit(value)
         return parts.scheme == "https" and parts.hostname and not (parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"))
 
+    def _accept_login(self, result):
+        api,self.user = result
+        self.api = api
+        api.on_unauthorized = lambda: self._revoke_local(api)
+        self.session_notice = ""
+        self.login_error = None
+
+    def _clear_login(self):
+        self.api = self.user = None
+        self.rooms = []
+        self.presence_room = self.presence_count = None
+        self.login_error = None
+        if self.session:
+            self.session.stop = True
+        try:
+            self.account_file.unlink(missing_ok=True)
+        except OSError:
+            self._note("无法清除本机保存的登录凭据")
+
+    def _revoke_local(self, api):
+        with self.lock:
+            if self.api is api:
+                self._clear_login()
+                self.session_notice = "登录已失效，请重新登录 Aetherloom"
+                self._note(self.session_notice)
+
     def _login(self, body):
         url = body["url"].rstrip("/")
         if not self._server_url(url):
             raise ValueError("请输入有效的 HTTPS 服务地址")
+        with self.lock:
+            self._idle()
+            self.login_error = None
+            self.login_attempt += 1
+            attempt = self.login_attempt
         def login():
             result = API(url,"")("/api/login",{"username":body["username"],"password":body["password"],"remember":bool(body.get("remember"))})
             api = API(url,result["token"])
             return api,api("/api/me")
         def done(result):
-            self.api,self.user = result
+            self._accept_login(result)
             self.data["url"] = url
             self._save()
             if body.get("remember"):
@@ -393,7 +430,12 @@ class Desktop:
             else:
                 self.account_file.unlink(missing_ok=True)
             self._note("软件账号已登录")
-        self._work(login,done)
+        def failed(error):
+            self.login_error = dict(message=safe(str(error)), attempt=attempt)
+            if isinstance(error,APIError) and isinstance(error.detail,dict) and error.detail.get("code")=="account_banned":
+                self.login_error.update(code="account_banned", reason=error.detail.get("reason"),
+                                        expires_at=error.detail.get("expires_at"))
+        self._work(login,done,on_failure=failed)
 
     def _restore(self):
         if not self.account_file.is_file():
@@ -404,28 +446,39 @@ class Desktop:
                 raise ValueError("保存的服务器地址无效")
             api = API(saved["url"],saved["token"])
             return api,api("/api/me")
-        def done(result):
-            self.api,self.user = result
-        self._work(restore,done)
+        def failed(error):
+            if isinstance(error, APIError) and error.status == 401 and self.api is None:
+                self._clear_login()
+                self.session_notice = "登录已失效，请重新登录 Aetherloom"
+                self._note(self.session_notice)
+        self._work(restore,self._accept_login,on_failure=failed)
 
     def _logout(self, _body):
         with self.lock:
             if self.job:
                 raise ValueError("请先结束当前任务，再退出软件账号")
             api = self.api
-            self.account_file.unlink(missing_ok=True)
-            self.api = self.user = None
-            self.rooms = []
-            self.presence_room = self.presence_count = None
+            self._clear_login()
+            self.session_notice = ""
             self._note("已退出软件账号")
         if api:
-            api("/api/logout",{})
+            try:
+                api("/api/logout",{})
+            except APIError as error:
+                if error.status != 401:
+                    raise
 
     def _refresh(self, _body):
         api = self.api
         if api:
-            rooms = api("/api/rooms")
-            user = api("/api/me")
+            try:
+                rooms = api("/api/rooms")
+                user = api("/api/me")
+            except APIError as error:
+                if error.status != 401:
+                    raise
+                self._revoke_local(api)
+                return
             with self.lock:
                 if self.api is not api:
                     return
@@ -650,6 +703,7 @@ class Desktop:
         def run():
             session = session_type(api.url,api.token,self.directory/"cache",room["id"],binding,
                                    self._notify,bool(body.get("recover")),game_accounts=self.skin_accounts)
+            session.api.on_unauthorized = api.on_unauthorized
             with self.lock:
                 self.session = session
             try:

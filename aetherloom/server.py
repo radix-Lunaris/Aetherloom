@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Header, Request, Depends, WebSocket
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from .store import Authority, Conflict
-from .management import install, edit_account, valid_name, password_hash, audit
+from .management import ACCOUNT_ENABLED, install, edit_account, valid_name, password_hash, audit
 from . import __version__
 from .presence import Presence
 
@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             return FileResponse(static/'mark.png',media_type='image/png')
         @app.get('/avatar-{name}.png')
         def panel_avatar(name: str):
-            if name == "initial" or name not in personal.AVATARS:
+            if name not in ("root", *personal.AVATARS[1:]):
                 raise HTTPException(404, "资源不存在")
             return FileResponse(static / f"avatar-{name}.png", media_type="image/png")
 
@@ -139,8 +139,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         token = authorization.removeprefix("Bearer ")
         hashed = hashlib.sha256(token.encode()).hexdigest()
         with store.connect() as c:
-            row = c.execute("SELECT a.name,a.role FROM sessions s JOIN accounts a ON a.name=s.actor LEFT JOIN account_settings p ON p.name=a.name WHERE s.token=? AND s.expires>? AND COALESCE(p.disabled,0)=0",
-                            (hashed,time.time())).fetchone()
+            now=time.time()
+            row = c.execute(f"""SELECT a.name,a.role FROM sessions s JOIN accounts a ON a.name=s.actor
+                LEFT JOIN account_settings p ON p.name=a.name LEFT JOIN account_bans b ON b.name=a.name
+                WHERE s.token=? AND s.expires>? AND {ACCOUNT_ENABLED}""",(hashed,now,now)).fetchone()
         if not row:
             raise HTTPException(401,"请先登录 Aetherloom")
         return {**dict(row), "panel_session": token.startswith("panel.")}
@@ -261,17 +263,30 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         # Compute a hash even for missing usernames.
         digest=hashlib.pbkdf2_hmac("sha256",body.password.encode(),
             bytes.fromhex(row["salt"]) if row else b"0"*16,200000).hex()
-        with store.connect() as c:
-            settings=c.execute('SELECT disabled FROM account_settings WHERE name=?',(body.username,)).fetchone()
-        if not row or (settings and settings['disabled']) or not hmac.compare_digest(digest,row["digest"]):
+        if not row:
+            raise HTTPException(401,"账号不存在")
+        if not hmac.compare_digest(digest,row["digest"]):
             raise HTTPException(401,"账号或密码错误")
-        with attempts_lock:attempts.pop(key,None)
         ttl = (panel_settings.agent("read")["current"].get("session_seconds",300) if panel else 30*86400 if body.remember else 43200)
         token=("panel." if panel else "")+secrets.token_urlsafe(32)
         with store.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            current=c.execute("""SELECT a.name,a.role,a.salt,a.digest,p.disabled,b.expires,b.reason
+                FROM accounts a LEFT JOIN account_settings p ON p.name=a.name LEFT JOIN account_bans b ON b.name=a.name
+                WHERE a.name=?""",(row["name"],)).fetchone()
+            if not current:
+                raise HTTPException(401,"账号不存在")
+            if current["salt"]!=row["salt"] or current["digest"]!=row["digest"]:
+                raise HTTPException(401,"账号或密码错误")
+            now=time.time()
+            if current["disabled"] and (current["expires"] is None or current["expires"]>now):
+                reason=current["reason"] or ""
+                raise HTTPException(403,{"code":"account_banned","message":"账号已被管理员封禁" if reason else "账号已被封禁",
+                                         "reason":reason,"expires_at":current["expires"]})
             c.execute("INSERT INTO sessions VALUES (?,?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(),row["name"],time.time()+ttl))
-        return {"token":token,"username":row["name"],"role":row["role"],"expires_in":ttl}
+                (hashlib.sha256(token.encode()).hexdigest(),current["name"],now+ttl))
+        with attempts_lock:attempts.pop(key,None)
+        return {"token":token,"username":current["name"],"role":current["role"],"expires_in":ttl}
 
     @app.post("/api/logout")
     def logout(authorization: str=Header(default=""),user=Depends(authenticate)):
@@ -306,7 +321,14 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         if user['role'] not in ('root','admin'):
             raise HTTPException(403,'需要服务器管理权限')
         with store.connect() as c:
-            return [dict(r) for r in c.execute('SELECT a.name,a.role,COALESCE(s.disabled,0) AS disabled FROM accounts a LEFT JOIN account_settings s ON s.name=a.name ORDER BY a.name').fetchall()]
+            rows=c.execute(f"""SELECT a.name,a.role,u.nickname,u.avatar,
+                CASE WHEN {ACCOUNT_ENABLED} THEN 0 ELSE 1 END AS disabled,
+                b.expires AS ban_expires_at,b.reason AS ban_reason FROM accounts a
+                LEFT JOIN account_settings p ON p.name=a.name LEFT JOIN account_bans b ON b.name=a.name
+                LEFT JOIN personal_profiles u ON u.actor=a.name ORDER BY a.name""",(time.time(),)).fetchall()
+            return [dict(row, avatar=personal.avatar_for_role(row["role"], row["avatar"]),
+                         ban_expires_at=row["ban_expires_at"] if row["disabled"] else None,
+                         ban_reason=(row["ban_reason"] or "") if row["disabled"] else "") for row in rows]
 
     @app.patch('/api/users/{name}')
     def edit_user(name:str,body:dict,user=Depends(account_manager)):
@@ -370,7 +392,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if not r:raise HTTPException(404,'房间不存在')
             if room_role(c,room,user,r) not in ('server','owner'):
                 raise HTTPException(403,'需要房主或服务器管理权限')
-            return [dict(row) for row in c.execute('SELECT a.name FROM accounts a LEFT JOIN account_settings s ON s.name=a.name WHERE COALESCE(s.disabled,0)=0 ORDER BY a.name').fetchall()]
+            return [dict(row) for row in c.execute(f"""SELECT a.name FROM accounts a LEFT JOIN account_settings p ON p.name=a.name
+                LEFT JOIN account_bans b ON b.name=a.name WHERE {ACCOUNT_ENABLED} ORDER BY a.name""",(time.time(),)).fetchall()]
 
     @app.post('/api/connections/{sid}/report')
     async def report_stream(sid:str,body:dict,user=Depends(authenticate)):
@@ -500,14 +523,18 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if not role:
                 raise HTTPException(403,"请先加入此共享房间")
             people=c.execute("""SELECT m.actor, CASE WHEN a.actor IS NULL THEN 'member' ELSE 'admin' END AS role,
-                p.nickname,p.avatar FROM members m LEFT JOIN managers a ON a.room=m.room AND a.actor=m.actor
-                LEFT JOIN personal_profiles p ON p.actor=m.actor WHERE m.room=? ORDER BY m.actor""",(room,)).fetchall()
+                p.nickname,p.avatar,u.role AS server_role FROM members m LEFT JOIN managers a ON a.room=m.room AND a.actor=m.actor
+                LEFT JOIN accounts u ON u.name=m.actor LEFT JOIN personal_profiles p ON p.actor=m.actor
+                WHERE m.room=? ORDER BY m.actor""",(room,)).fetchall()
             result={person["actor"]:dict(person) for person in people}
             owner=row["owner"]
             if owner not in result:
-                profile=c.execute("SELECT nickname,avatar FROM personal_profiles WHERE actor=?",(owner,)).fetchone()
+                profile=c.execute("""SELECT p.nickname,p.avatar,a.role AS server_role FROM accounts a
+                    LEFT JOIN personal_profiles p ON p.actor=a.name WHERE a.name=?""",(owner,)).fetchone()
                 result[owner]={"actor":owner, **(dict(profile) if profile else {})}
             result[owner]["role"]="owner"
+            for person in result.values():
+                person["avatar"]=personal.avatar_for_role(person.pop("server_role",None),person.get("avatar"))
             return list(result.values())
 
     @app.post('/api/rooms/{room}/members')

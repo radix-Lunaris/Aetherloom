@@ -589,7 +589,35 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 正在启动游戏；等待连接与身份确认|Starting the game and waiting for connection and identity checks|ゲームを起動し、接続と認証を待機中
 正在校验并同步云端权威存档|Verifying and syncing the authoritative cloud save|確定済みクラウドセーブを検証して同期中
 权威存档同步完成，正在校验玩家数据并启动世界|Save synced. Checking player data and starting the world|同期完了。プレイヤーデータを確認してワールドを起動中
-游戏已保存，正在等待存档关闭并上传|Saved. Waiting for world files to close before uploading|保存完了。ファイルを閉じてからアップロードします`;
+游戏已保存，正在等待存档关闭并上传|Saved. Waiting for world files to close before uploading|保存完了。ファイルを閉じてからアップロードします
+账号不存在|Account does not exist|アカウントが存在しません
+账号或密码错误|Incorrect account or password|アカウントまたはパスワードが違います
+账号已被封禁|Account is suspended|アカウントは停止されています
+账号已被管理员封禁|Your account was suspended by an administrator|管理者がアカウントを停止しました
+账号已被永久封禁|Account is suspended indefinitely|アカウントは無期限停止です
+封禁原因：{reason}|Reason: {reason}|停止理由：{reason}
+将于 {time} 解封|Suspension lifts at {time}|{time} に停止が解除されます
+登录已失效，请重新登录 Aetherloom|Your session ended. Sign in to Aetherloom again.|セッションが無効になりました。Aetherloom に再ログインしてください。
+管理账号、权限和封禁期限。|Manage accounts, roles, and access suspensions.|アカウント、権限、停止期間を管理します。
+账号状态|Account status|アカウントの状態
+创建软件账号|Create an Aetherloom account|Aetherloom アカウントを作成
+封禁|Suspend|停止
+封禁账号|Suspend account|アカウントを停止
+已封禁|Suspended|停止中
+解封|Lift suspension|停止を解除
+调整封禁|Edit suspension|停止設定を編集
+解除封禁 ·|Lift suspension ·|停止を解除 ·
+封禁时长|Suspension duration|停止期間
+封禁后，该账号的现有会话会立即失效。|Suspending this account revokes all of its existing sessions.|停止すると、現在のセッションがすべて無効になります。
+时长留空时永久封禁，需手动解封。|Leave all time fields blank for a suspension that must be lifted manually.|期間を空欄にすると、手動で解除するまで無期限に停止します。
+封禁原因（可选）|Reason (optional)|停止理由（任意）
+请填写大于零的时长，或全部留空。|Enter a duration greater than zero or leave all fields blank.|正の期間を入力するか、すべて空欄にしてください。
+确认封禁|Confirm suspension|停止を確定
+账号封禁已保存|Account suspension saved|停止設定を保存しました
+最高权限 · Root|Highest privilege · Root|最高権限 · Root
+天|Days|日
+小时|Hours|時間
+分钟|Minutes|分`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
   entries.set(source, {en, ja});

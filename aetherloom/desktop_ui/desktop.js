@@ -66,7 +66,7 @@ async function memberDialog(room){
  for(const person of people){
   const row=node("div",null,"member-card"), controls=node("div",null,"member-controls");
   const avatar=node("span",(person.nickname||person.actor)[0].toUpperCase(),"account-face");
-  if(["grass","bee","fox","slime","ore","pumpkin"].includes(person.avatar))avatar.replaceChildren(iconImage(person.avatar));
+  if(["grass","bee","fox","slime","ore","pumpkin","root"].includes(person.avatar))avatar.replaceChildren(iconImage(person.avatar));
   const identity=node("div",null,"member-identity");
   identity.append(node("strong",person.nickname||person.actor));
   if(person.nickname&&person.nickname!==person.actor)identity.append(node("small",person.actor));
@@ -281,7 +281,7 @@ function drawNetwork(){
  target.replaceChildren(summary,connections);
 }
 function openLogin(){
- const form=el("login-form");form.elements.url.value=state.settings.url;el("login").showModal();form.elements.username.focus();
+ const form=el("login-form");form.elements.url.value=state.settings.url;el("login-error").hidden=true;el("login").showModal();form.elements.username.focus();
 }
 function drawTask(task){
  const progress=task.progress, percent=progress.percent;
@@ -308,10 +308,26 @@ function drawTask(task){
  el("task-percent").textContent=percent==null?"":Number(percent).toFixed(1)+"%";
  if(percent==null)el("progress").removeAttribute("value");else el("progress").value=percent;
 }
+function drawLoginError(error){
+ const target=el("login-error"),reason=el("login-error-reason"),expiry=el("login-error-expiry");
+ target.hidden=!error;
+ if(!error)return;
+ el("login-error-title").textContent=t(error.message);
+ reason.hidden=!error.reason;
+ reason.textContent=error.reason?t("封禁原因：{reason}").replace("{reason}",()=>error.reason):"";
+ expiry.hidden=error.code!=="account_banned";
+ expiry.textContent=error.expires_at?t("将于 {time} 解封").replace("{time}",
+  new Date(error.expires_at*1000).toLocaleString(document.documentElement.lang)):t("账号已被永久封禁");
+}
 function draw(){
+ patch("login-error",state.login_error,()=>drawLoginError(state.login_error));
+ patch("session-notice",state.session_notice,()=>{if(state.session_notice)toast(t(state.session_notice));});
+ el("login-form").querySelector('button.primary').disabled=state.busy;
+ if(state.user&&el("login").open)el("login").close();
+ if(!state.user&&el("room-members").open)el("room-members").close();
  patch("account",state.user,()=>{
   const user=state.user, account=el("account");
-  if(user){const face=node("span",(user.nickname||user.name||"?")[0].toUpperCase(),"account-face");if(["grass","bee","fox","slime","ore","pumpkin"].includes(user.avatar)){const image=node("img");image.alt="";image.src="avatar-"+user.avatar+".png";face.replaceChildren(image);}
+  if(user){const face=node("span",(user.nickname||user.name||"?")[0].toUpperCase(),"account-face");if(["grass","bee","fox","slime","ore","pumpkin","root"].includes(user.avatar)){const image=node("img");image.alt="";image.src="avatar-"+user.avatar+".png";face.replaceChildren(image);}
   account.replaceChildren(face,document.createTextNode(user.nickname||user.name),node("small",({root:"ROOT",admin:t("管理员"),player:t("玩家")})[user.role]||user.role,"chip"));}
   else account.textContent=t("登录 Aetherloom");
   el("account-actions").replaceChildren(...(user?[button(t("用户中心 ↗"),()=>call("center")),button(t("退出登录"),()=>call("logout")),button(t("切换账号"),async()=>{await call("logout");const next=await window.pywebview.api.snapshot();if(!next.user)openLogin();})]:[button(t("登录"),openLogin)]));
@@ -408,7 +424,18 @@ accountMenu.onpointerleave = () => {
 document.addEventListener("pointerdown",event=>{if(!accountMenu.contains(event.target))accountMenu.open=false;});
 document.addEventListener("keydown",event=>{if(event.key==="Escape")accountMenu.open=false;});
 el("login-cancel").onclick=()=>el("login").close();
-el("login-form").onsubmit=e=>{e.preventDefault();const body=bodyOf(e.target);e.target.elements.password.value="";el("login").close();call("login",body);};
+el("login-form").onsubmit=async e=>{
+ e.preventDefault();
+ const form=e.target,submit=form.querySelector('button.primary'),body=bodyOf(form);
+ if(submit.disabled)return;
+ submit.disabled=true;
+ el("login-error").hidden=true;
+ form.elements.password.value="";
+ try{
+  const result=await window.pywebview.api.invoke("login",body);
+  if(result.error){drawLoginError({message:result.error});submit.disabled=false;}
+ }catch(error){drawLoginError({message:error.message||String(error)});submit.disabled=false;}
+};
 function editRole(id, role){
  const form=el("roles-form");
  form.reset();

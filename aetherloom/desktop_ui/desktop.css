@@ -631,6 +631,9 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
 .dialog-brand > img { width: 30px; height: 30px; border-radius: 8px; }
 #login-form h2 { margin-top: 3px; font-size: 25px; font-weight: 620; letter-spacing: -.04em; }
 .dialog-intro { margin-bottom: 5px; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.login-error { padding:11px 13px; border:1px solid color-mix(in srgb,var(--danger) 33%,var(--line)); border-radius:12px; background:color-mix(in srgb,var(--danger) 8%,var(--surface-strong)); }
+.login-error strong { color:var(--danger); font-size:14px; }
+.login-error p { margin:5px 0 0; color:var(--text); font-size:12px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
 #toast {
   position: fixed;
   z-index: 100;

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from aetherloom.cloud import APIError
 from aetherloom.diagnostics import close
 from aetherloom.web_desktop import Desktop
 
@@ -82,6 +83,33 @@ class DesktopActivityTests(unittest.TestCase):
                 return True
             time.sleep(0.005)
         return False
+
+    def test_revoked_session_clears_account_rooms_and_remembered_token(self):
+        controller=self.desktop
+        api=unittest.mock.Mock(side_effect=APIError(401,"请先登录 Aetherloom"))
+        controller._accept_login((api,{"name":"member"}))
+        controller.rooms=[{"id":"private"}]
+        controller.account_file.write_bytes(b"remembered")
+        controller.data["room_bindings"]={"private":{"world":"saved-locally"}}
+        controller._refresh({})
+        snapshot=controller.snapshot()
+        self.assertIsNone(snapshot["user"])
+        self.assertEqual(snapshot["rooms"],[])
+        self.assertFalse(controller.account_file.exists())
+        self.assertIn("private",controller.data["room_bindings"])
+
+    def test_network_failures_and_old_responses_do_not_clear_new_session(self):
+        controller=self.desktop
+        api=unittest.mock.Mock(side_effect=OSError("offline"))
+        controller._accept_login((api,{"name":"member"}))
+        controller.account_file.write_bytes(b"remembered")
+        with self.assertRaises(OSError):
+            controller._refresh({})
+        newer=unittest.mock.Mock()
+        controller._accept_login((newer,{"name":"new-user"}))
+        api.on_unauthorized()
+        self.assertEqual(controller.snapshot()["user"]["name"],"new-user")
+        self.assertTrue(controller.account_file.exists())
 
     def test_process_replaces_stale_transfer_progress(self):
         controller = self.desktop

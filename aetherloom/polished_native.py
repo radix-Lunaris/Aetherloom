@@ -823,7 +823,7 @@ class PolishedWindow(Window):
             self.account.configure(text="登录软件账号",image=None,compound="left")
             return
         avatar=user.get("avatar","initial")
-        if avatar not in ("grass","bee","fox","slime","ore","pumpkin"):avatar="initial"
+        if avatar not in ("grass","bee","fox","slime","ore","pumpkin","root"):avatar="initial"
         if avatar=="initial":
             image=Image.new("RGBA",(64,64),ACCENT[0])
             draw=ImageDraw.Draw(image)

@@ -19,6 +19,7 @@ class PanelTests(unittest.TestCase):
                 self.assertIn("frame-ancestors 'none'",page.headers['content-security-policy'])
                 self.assertEqual(c.get('/panel.js').status_code,200)
                 self.assertEqual(c.get('/panel.css').status_code,200)
+                self.assertEqual(c.get('/avatar-root.png').status_code,200)
                 self.assertEqual(c.get('/docs').status_code,404)
                 self.assertEqual(c.get('/openapi.json').status_code,404)
                 self.assertEqual(c.get('/api/users').status_code,401)
@@ -27,7 +28,7 @@ class PanelTests(unittest.TestCase):
                 r=c.post('/api/login',json={'username':'root','password':'a-panel-root-password'}).json()
                 result=c.get('/api/users',headers={'Authorization':'Bearer '+r['token']})
                 self.assertEqual(result.status_code,200)
-                self.assertEqual(set(result.json()[0]),{'name','role','disabled'})
+                self.assertEqual(set(result.json()[0]),{'name','role','disabled','nickname','avatar','ban_expires_at','ban_reason'})
                 player={"Authorization":"Bearer "+p["token"]}
                 root={"Authorization":"Bearer "+r["token"]}
                 self.assertEqual(c.get("/api/panel/settings",headers=player).status_code,403)

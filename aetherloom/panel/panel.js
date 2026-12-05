@@ -11,7 +11,15 @@ function message(text,error=false){
 async function api(path,body,method){
  const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
  const response=await fetch(new URL("api/"+path,location.href),{method:method||(body?"POST":"GET"),headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit"});
- const data=await response.json();if(!response.ok)throw Object.assign(new Error(typeof data.detail==="string"?data.detail:t("请求失败，请稍后重试")),{status:response.status});return data;
+ const data=await response.json();
+ if(!response.ok){
+  const detail=data.detail;
+  const text=detail?.code==="account_banned"
+   ?[t(detail.message),detail.reason?t("封禁原因：{reason}").replace("{reason}",()=>detail.reason):"",banExpiry(detail.expires_at)].filter(Boolean).join("\n")
+   :typeof detail==="string"?t(detail):t("请求失败，请稍后重试");
+  throw Object.assign(new Error(text),{status:response.status});
+ }
+ return data;
 }
 function rows(id,data,keys){
  const target=el(id);
@@ -26,15 +34,32 @@ function rows(id,data,keys){
  const identity=item.id||item.name, signature=JSON.stringify(item),old=cache.get(identity);
  if(old&&old.signature===signature)continue;
  const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");let value=item[key];
- if(key==="role"){const badge=document.createElement("span");badge.className="role-badge"+(value==="player"?" player":"");badge.textContent=value;td.append(badge);}
+ if(id==="users"&&key==="name"){
+  const identity=element("div","account-identity"),face=element("span","avatar account-directory-avatar");
+  showAvatar(face,item.avatar,item.nickname||item.name);
+  const names=element("div","account-identity-names");
+  names.append(element("strong","",item.nickname||item.name));
+  if(item.nickname&&item.nickname!==item.name)names.append(element("small","",item.name));
+  identity.append(face,names);td.append(identity);
+ }else if(id==="users"&&key==="disabled"){
+  const status=element("div","account-state");
+  status.append(element("span","account-state-badge "+(item.disabled?"banned":"enabled"),
+                        t(item.disabled?"已封禁":"正常")));
+  if(item.disabled){
+   status.append(element("small","",banExpiry(item.ban_expires_at)));
+   if(item.ban_reason){const reason=element("small","account-ban-reason",item.ban_reason);reason.title=item.ban_reason;status.append(reason);}
+  }
+  td.append(status);
+ }else if(key==="role"){const badge=document.createElement("span");badge.className="role-badge"+(value==="player"?" player":"");badge.textContent=value;td.append(badge);}
  else{if(key==="disabled")value=value?t("已停用"):t("正常");if(key==="state")value=({idle:t("空闲"),preparing:t("准备中"),recovery_required:t("Host 已断开 · 待恢复"),ready:t("已就绪"),uploading:t("同步中")})[value]||value;if(key==="host"&&!value)value=t("暂无 Host");td.textContent=String(value??"—");if(key==="id")td.className="cell-id";}
  tr.append(td);}
  const actions=document.createElement('td');actions.className='row-actions';
- const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='secondary compact';b.textContent=label;b.addEventListener('click',fn);actions.append(b);};
+ const button=(label,fn,variant="")=>{const b=document.createElement('button');b.type='button';b.className="secondary compact "+variant;b.textContent=label;b.addEventListener('click',fn);actions.append(b);};
  if(id==='users'&&item.role!=='root'&&(role==='root'||item.role==='player')){
  button(t('管理'),()=>accountDialog(item));
- button(item.disabled?t('启用'):t('停用'),()=>confirmAction(t('确认')+(item.disabled?t('启用'):t('停用'))+' '+item.name+'？',()=>api('users/'+encodeURIComponent(item.name),{disabled:!item.disabled},'PATCH')));
- button(t('删除'),()=>confirmAction(t('删除账号 ')+item.name+t('？已有登录将立即失效。拥有房间或正在托管的账号不能删除。'),()=>api('users/'+encodeURIComponent(item.name),undefined,'DELETE')));
+ if(item.disabled)button(t("解封"),()=>confirmAction(t("解除封禁 · ")+item.name,()=>api('users/'+encodeURIComponent(item.name),{disabled:false},'PATCH')));
+ button(item.disabled?t("调整封禁"):t("封禁"),()=>banDialog(item),"account-warn");
+ button(t('删除'),()=>confirmAction(t('删除账号 ')+item.name+t('？已有登录将立即失效。拥有房间或正在托管的账号不能删除。'),()=>api('users/'+encodeURIComponent(item.name),undefined,'DELETE')),"account-delete");
  }else if(id==='users'){actions.textContent=t('受保护');}
  if(id==="streams" && item.can_manage && item.channel==="data" && !item.closed){
  button(t("断开此流"),()=>confirmAction(t("断开 ")+item.player+t(" 的这条连接？"),()=>api("rooms/"+item.room+"/streams/"+item.epoch+"/"+item.id,undefined,"DELETE")));
@@ -63,6 +88,56 @@ function dialog(title,fields,submit){
  d.addEventListener('close',()=>d.remove());d.append(form);document.body.append(d);d.showModal();
 }
 function confirmAction(text,action){dialog(text,[],action);}
+function banExpiry(timestamp){
+ if(timestamp==null)return t("账号已被永久封禁");
+ return t("将于 {time} 解封").replace("{time}",new Date(timestamp*1000).toLocaleString(document.documentElement.lang));
+}
+function banDialog(item){
+ const modal=element("dialog","ban-dialog"),form=element("form");
+ const heading=element("header","ban-heading"),identity=element("div","account-identity");
+ const avatar=element("span","avatar account-directory-avatar");
+ showAvatar(avatar,item.avatar,item.nickname||item.name);
+ identity.append(avatar,element("span","",item.nickname&&item.nickname!==item.name?item.nickname+" · "+item.name:item.name));
+ heading.append(element("h2","",t(item.disabled?"调整封禁":"封禁账号")),identity);
+ form.append(heading,element("p","muted",t("封禁后，该账号的现有会话会立即失效。")));
+ const group=element("fieldset","ban-duration"),legend=element("legend","",t("封禁时长"));
+ const fields=element("div","ban-duration-grid"),limits=[36500,23,59],labels=["天","小时","分钟"];
+ const values=limits.map((limit,index)=>{
+  const label=element("label","",t(labels[index])),input=element("input");
+  input.type="number";input.min="0";input.max=limit;input.step="1";input.placeholder="0";
+  label.append(input);fields.append(label);return input;
+ });
+ group.append(legend,fields);
+ const preview=element("p","ban-preview");
+ const total=()=>Number(values[0].value)*1440+Number(values[1].value)*60+Number(values[2].value);
+ function update(){
+  preview.textContent=total()>0?banExpiry(Math.floor(Date.now()/1000)+total()*60):t("时长留空时永久封禁，需手动解封。");
+ }
+ values.forEach(input=>input.oninput=update);update();
+ if(item.ban_expires_at!=null){
+  const remaining=Math.max(1,Math.ceil((item.ban_expires_at-Date.now()/1000)/60));
+  [Math.floor(remaining/1440),Math.floor(remaining%1440/60),remaining%60].forEach((value,i)=>values[i].value=value||"");
+  update();
+ }
+ const description=element("label","ban-reason",t("封禁原因（可选）")),reason=element("textarea");
+ reason.rows=3;reason.maxLength=240;reason.value=item.ban_reason||"";description.append(reason);
+ const error=element("p","dialog-error");error.setAttribute("role","alert");
+ const actions=element("div","dialog-actions"),cancel=element("button","secondary",t("取消")),save=element("button","ban-submit",t("确认封禁"));
+ cancel.type="button";cancel.onclick=()=>modal.close();save.type="submit";actions.append(cancel,save);
+ form.append(group,preview,description,error,actions);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const minutes=total();
+  if(!minutes&&values.some(input=>input.value!=="")){error.textContent=t("请填写大于零的时长，或全部留空。");return;}
+  error.textContent="";save.disabled=true;
+  try{
+   await api("users/"+encodeURIComponent(item.name),{disabled:true,ban_minutes:minutes||null,ban_reason:reason.value},"PATCH");
+   modal.close();await refresh();message(t("账号封禁已保存"));
+  }catch(e){error.textContent=e.message;}
+  finally{save.disabled=false;}
+ };
+ modal.addEventListener("close",()=>modal.remove());modal.append(form);document.body.append(modal);modal.showModal();
+}
 function accountDialog(item){
  const fields=[{key:'username',label:t('账号名称'),value:item.name,required:true},{key:'password',label:t('新密码（留空不修改，至少6位）'),password:true}];
  if(role==='root')fields.push({key:'role',label:t('权限等级组'),value:item.role,options:['player','admin']});
@@ -161,7 +236,7 @@ function showView(name){
 }
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
 el("toggle-password").addEventListener("click",()=>{const visible=el("password").type==="password";el("password").type=visible?"text":"password";el("toggle-password").textContent=visible?t("隐藏"):t("显示");el("toggle-password").setAttribute("aria-label",visible?t("隐藏密码"):t("显示密码"));});
-const avatars={initial:"First letter",grass:"Grass",bee:"Bee",fox:"Fox",slime:"Slime",ore:"Ore",pumpkin:"Pumpkin"};
+const avatars={initial:"首字母",grass:"草方块",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",ore:"钻石",pumpkin:"南瓜",root:"最高权限 · Root"};
 function showAvatar(node,key,name){
  if(!avatars[key]||key==="initial"){node.textContent=Array.from(name)[0]?.toUpperCase()||"A";return;}
  const image=element("img");image.alt="";image.src="avatar-"+key+".png";node.replaceChildren(image);
@@ -176,8 +251,9 @@ function renderProfile(info){
  showAvatar(el("actor-initial"),info.avatar,info.nickname||info.name);
  el("profile-name").value=info.nickname||"";el("profile-email").value=info.email||"";
  const choices=el("avatar-options");choices.replaceChildren();
- for(const [key,glyph] of Object.entries(avatars)){
-  const b=element("button","preset");showAvatar(b,key,info.nickname||info.name);b.type="button";b.title=({initial:t("首字母"),grass:t("草方块"),bee:t("蜜蜂"),fox:t("狐狸"),slime:t("史莱姆"),ore:t("钻石"),pumpkin:t("南瓜")})[key];
+ for(const [key,label] of Object.entries(avatars)){
+  if((key==="root"&&info.role!=="root")||(key==="initial"&&info.role==="root"))continue;
+  const b=element("button","preset");showAvatar(b,key,info.nickname||info.name);b.type="button";b.title=t(label);
   b.setAttribute("aria-label",b.title);b.dataset.value=key;b.setAttribute("aria-pressed",String(key===info.avatar));b.onclick=()=>{for(const other of choices.children)other.setAttribute("aria-pressed",String(other===b));};choices.append(b);
  }
 }
