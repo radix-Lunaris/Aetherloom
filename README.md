@@ -2,7 +2,7 @@
 
 以自托管云存档为中心，让玩家轮流托管同一个Minecraft世界，整合离线游戏启动、联机与存档接续。
 
-开发在dev分支，main保留验收后的总交付；每次迭代从已通过验证的提交发布GitHub Release。客户端使用CustomTkinter，定位用户已准备的完整游戏环境并独立启动，不下载游戏、不调用外部启动器。首个完整目标为Windows x64 / Minecraft1.20.1 / Forge47.4.22。
+开发在dev分支，main保留验收后的总交付；每次迭代从已通过验证的提交发布GitHub Release。客户端默认使用pywebview承载美化后的HTML/CSS/JavaScript界面，CustomTkinter原生界面可通过`--native-ui`作为兼容备用。客户端定位用户已准备的完整游戏环境并独立启动，不下载游戏、不调用外部启动器。首个完整目标为Windows x64 / Minecraft1.20.1 / Forge47.4.22。
 
 服务端使用FastAPI与独立MySQL Docker容器。统一软件账号、房间与成员管理，SHA-256增量版本、唯一Host租约、恢复候选审批；CraftLink AUTO传输核心已接入TLS WebSocket中继与认证单端点UDP打洞。Forge Bridge已构建，负责受管LAN与正常保存事件。
 

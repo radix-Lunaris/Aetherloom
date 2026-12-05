@@ -17,6 +17,8 @@ powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1
 
 构建后清理本项目的旧dist和编译中间目录，不另外复制到版本子目录。用户世界、配置、依赖缓存和已安装Java不清理。构建两个Java辅助模块仍需构建机JDK17；辅助JAR嵌入单文件EXE，运行时从PyInstaller临时资源目录加载，构建结束不在源码目录留下JAR副本。
 
+客户端默认使用pywebview加载 `aetherloom/desktop_ui` 中的美化Web界面；需要兼容原生界面时运行 `Aetherloom.exe --native-ui`。默认启动与备用入口均应在发布前执行对应冒烟检查。
+
 客户端不捆绑Java。自动发现已知系统／用户／游戏运行时并选择匹配版本；缺失时用户可点击官方校验下载。下载的Java在客户端配置目录 `java` 下，保持与发行产物分开。
 
 PyInstaller收集CustomTkinter的主题／字体／图片以及项目和第三方许可证。EXE内的许可证在“运行记录→许可与来源”查看。源码与许可见 https://github.com/radix-Lunaris/Aetherloom 。

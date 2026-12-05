@@ -22,6 +22,12 @@ class FrontendLayoutContractTests(unittest.TestCase):
             self.assertTrue(target.is_relative_to(ASSETS.resolve()))
         return html
 
+    def test_default_entry_uses_redesigned_webview(self):
+        source = (ROOT / "desktop.py").read_text(encoding="utf-8")
+        self.assertIn('elif "--native-ui" in sys.argv:', source)
+        self.assertIn('else:\n        from aetherloom.web_desktop import main', source)
+        self.assertIn('from aetherloom.polished_native import main', source)
+
     def test_desktop_pages_navigation_and_assets(self):
         html = self.check_ids_and_assets("desktop_ui", "desktop.js")
         pages = {"home", "accounts", "instance", "versions", "rooms", "network", "logs", "settings"}
