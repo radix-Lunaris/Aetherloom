@@ -1,3 +1,3 @@
 """Independent Minecraft launching and world coordination."""
-__version__ = '1.0.11'
+__version__ = '1.0.12'
 

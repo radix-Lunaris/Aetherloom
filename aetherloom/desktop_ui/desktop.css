@@ -623,7 +623,7 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
 #online-confirm h2 { font-size: 20px; }
 #online-confirm-world { margin: 12px 0 4px; font-weight: 650; overflow-wrap: anywhere; }
 #online-confirm-note { color: var(--muted); font-size: 13px; }
-#online-countdown { display: block; width: min(170px,100%); height: 4px; margin: 16px 0 12px; accent-color: var(--accent); }
+#online-countdown { display: block; width: min(255px,100%); height: 4px; margin: 16px 0 12px; accent-color: var(--accent); }
 .online-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 #online-confirm-start { min-inline-size: 120px; font-variant-numeric: tabular-nums; }
 #login-form { width: min(410px, calc(100vw - 38px)); padding: 27px; }
@@ -777,15 +777,16 @@ html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in s
 .icon-grid button { display:grid; justify-items:center; gap:8px; padding:12px; }
 .icon-grid button[aria-pressed="true"] { border-color:var(--accent); background:var(--selected-surface); }
 #task-progress {
-  position:fixed; inset:auto 20px 16px auto; z-index:21; width:min(376px,calc(100vw - 40px));
-  padding:12px 15px; border:1px solid var(--line-strong); border-radius:15px;
-  background:var(--surface-strong); backdrop-filter:blur(18px); box-shadow:var(--shadow);
+  position:fixed; bottom:18px; left:50%; translate:-50% 0; z-index:21;
+  width:min(680px,calc(100vw - 48px)); padding:12px 22px 13px;
+  border:1px solid var(--line-strong); border-radius:26px;
+  background:var(--surface-strong); backdrop-filter:blur(20px); box-shadow:var(--shadow);
 }
 .task-progress-header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
 #task-status { font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
 #task-percent { color:var(--accent); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 #task-detail { margin:4px 0 0; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
-#task-progress progress { display:block; width:min(178px,100%); height:5px; margin:9px 0 0; }
+#task-progress progress { display:block; width:100%; height:4px; margin:9px 0 0; }
 #task-progress progress:indeterminate {
   background:linear-gradient(90deg,var(--accent) 0 28%,var(--surface-soft) 28%) 0 0 / 160% 100%;
 }
