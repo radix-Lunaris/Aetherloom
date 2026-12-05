@@ -341,9 +341,15 @@ class SharedSession:
                 self.state('loading',message='正在加载指定世界，等待 Agent 与 LAN 就绪')
                 await asyncio.to_thread(self.game,quick_play=('Singleplayer',world.name),bridge_file=self.bridge.config)
                 deadline=time.monotonic()+self.start_timeout
+                next_log_check=0
                 while not self.bridge.ready.is_set():
                     if self.bridge.error:raise ValueError(self.bridge.error)
                     self.guard.check()
+                    if environment["loader"] in ("forge","neoforge") and time.monotonic()>=next_log_check:
+                        from .process_log import forge_startup_failure
+                        next_log_check=time.monotonic()+2
+                        failure=await asyncio.to_thread(forge_startup_failure,self.process)
+                        if failure:raise ValueError(failure)
                     if self.stop:self.bridge.stop=True
                     code=self.process.poll()
                     if code is not None or time.monotonic()>deadline:
