@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS account_change_budget(name TEXT PRIMARY KEY, month TE
  name_changes INTEGER NOT NULL, password_changes INTEGER NOT NULL, avatar_changes INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS account_activity(name TEXT PRIMARY KEY, created_at BIGINT, created_by TEXT,
  login_count BIGINT NOT NULL DEFAULT 0, last_login BIGINT, last_ip TEXT);
+CREATE TABLE IF NOT EXISTS ban_notices(token VARCHAR(64) PRIMARY KEY, actor VARCHAR(191) NOT NULL, until_at DOUBLE NOT NULL, ban_expires BIGINT, reason VARCHAR(240) NOT NULL);
+CREATE TABLE IF NOT EXISTS ban_host_drains(room VARCHAR(191) PRIMARY KEY, actor VARCHAR(191) NOT NULL, epoch BIGINT NOT NULL, until_at DOUBLE NOT NULL);
 CREATE TABLE IF NOT EXISTS account_bans(name TEXT PRIMARY KEY, expires BIGINT, reason VARCHAR(240) NOT NULL);
 CREATE TABLE IF NOT EXISTS room_settings(room TEXT PRIMARY KEY, name TEXT, environment TEXT,
  world TEXT, mode TEXT DEFAULT 'AUTO');
@@ -177,6 +179,22 @@ def set_account_ban(c, target, body):
     if disabled:
         c.execute('INSERT INTO account_bans VALUES (?,?,?)', (target, expires, reason.strip()))
         c.execute('DELETE FROM launch_reservations WHERE actor=?', (target,))
+        now = time.time()
+        # Retain only token digests for revocation notices, never active sessions.
+        c.execute('DELETE FROM ban_notices WHERE until_at<=?', (now,))
+        c.execute('DELETE FROM ban_host_drains WHERE until_at<=?', (now,))
+        c.execute('INSERT INTO ban_notices SELECT token,actor,?,?,? FROM sessions WHERE actor=? AND expires>?',
+                  (now + 30 * 86400, expires, reason.strip(), target, now))
+        # Neither repeated bans nor a later unban can extend an existing drain.
+        active = c.execute("SELECT id,epoch FROM rooms WHERE host=? AND expires>? AND token IS NOT NULL",
+                           (target, now)).fetchall()
+        for room in active:
+            if not c.execute("SELECT 1 FROM ban_host_drains WHERE room=? AND epoch=?",
+                             (room["id"], room["epoch"])).fetchone():
+                c.execute("DELETE FROM ban_host_drains WHERE room=?", (room["id"],))
+                c.execute("INSERT INTO ban_host_drains VALUES (?,?,?,?)",
+                          (room["id"], target, room["epoch"], now + 1800))
+        c.execute("UPDATE rooms SET state='uploading' WHERE host=? AND expires>? AND state='ready'", (target, now))
 
 
 def edit_account(store, actor, target, body, delete=False, allow_self_delete=False):
@@ -214,7 +232,7 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
                 raise HTTPException(409, '请先转移或删除该账号拥有的共享房间，避免存档失去所有者')
             if c.execute('SELECT 1 FROM rooms WHERE host=? AND expires>?', (target,time.time())).fetchone():
                 raise HTTPException(409, '该账号正在托管，请先保存并结束会话')
-            for table, column in (('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
+            for table, column in (('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?', (target,))
             audit(c,actor['name'],'delete_user',target)
             return {'ok':True}
@@ -242,7 +260,7 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
         if changed_password or body.get('disabled') or (body.get('role')=='player' and row['role']=='admin'):
             c.execute('DELETE FROM sessions WHERE actor=?',(target,))
         if renamed:
-            for table,column in (('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
+            for table,column in (('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
                 c.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(name,target))
         audit(c,actor['name'],'edit_user',target,{'fields':list(body),'new_name':name})
         return {'ok':True,'username':name}

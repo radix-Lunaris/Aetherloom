@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 from .bridge_control import BridgeControl
-from .cloud import API,CloudWorld,LeaseGuard
+from .cloud import API,CloudWorld,LeaseGuard, lease_headers
 from .parallel import DEFAULT_TRANSFER_WORKERS
 from .diagnostics import event
 from .launcher import launch,offline_uuid,game_uuid
@@ -81,6 +81,31 @@ class SharedSession:
                 self.notify('status','联机路径：'+{'relay':'中继','direct':'已验证P2P直连','reconnecting':'正在重连','none':'通道已关闭'}.get(path,str(path)))
         self.network=Network(url,token,self.api,on_status=status)
         self.bridge=None;self.guard=None
+        self.ban=None
+        self.api.on_unauthorized=self.revoke
+
+    def revoke(self, detail=None):
+        if isinstance(detail,dict) and detail.get('code')=='account_banned':
+            self.ban=detail
+        self.stop=True
+
+    def before_game(self):
+        if self.stop:
+            raise ValueError('已取消在线启动')
+        if self.guard:
+            self.guard.check()
+
+    async def stop_banned_host(self):
+        self.state('saving',message='账号已停用，正在安全保存世界')
+        self.bridge.stop=True
+        await self.network.close()
+        deadline=time.monotonic()+90
+        while not (self.bridge.saved.is_set() or self.bridge.unopened.is_set()):
+            if self.bridge.error or self.process.poll() is not None or time.monotonic()>=deadline:
+                raise ValueError('未确认游戏正常保存，本地进度已保留为待恢复')
+            self.guard.check()
+            await asyncio.sleep(.25)
+
 
     async def open_cache(self):
         self.cloud=await asyncio.to_thread(
@@ -117,7 +142,7 @@ class SharedSession:
                           skin_identity=self.game_auth is not None)
         elif self.backend=='bridge' and self.game_auth and self.save_uuid()==self.game_auth.uuid:
             kwargs.update(game_auth=self.game_auth,authlib_jar=assets()/'authlib-injector.jar')
-        process=launch(b['root'],b['version'],b['java'],b['name'],b['run'],int(b['memory']),options=b,custom_uuid=self.save_uuid(),before_start=self.guard.check if self.guard else None,managed=True,**kwargs)
+        process=launch(b['root'],b['version'],b['java'],b['name'],b['run'],int(b['memory']),options=b,custom_uuid=self.save_uuid(),before_start=self.before_game,managed=True,**kwargs)
         self.process=process;self.notify('process',process)
         return process
 
@@ -316,6 +341,7 @@ class SharedSession:
             self.state('syncing',role='Host',epoch=lease['epoch'],message='租约已取得，正在同步权威世界')
             self.guard=LeaseGuard(self.api,self.room,lease)
             credentials=self.guard.lease
+            headers=lease_headers(credentials)
             pending=world/'.aetherloom/pending-session.json'
             promoted=False
             created_pending=False
@@ -336,7 +362,8 @@ class SharedSession:
                     directories = (world/'playerdata', world/'players/data')
                     if not any((folder/player_record).is_file() for folder in directories):
                         self.notify('status','当前存档 UUID '+str(uuid.UUID(identity))+' 没有历史玩家记录，将使用新背包')
-                if self.stop:raise ValueError('已取消在线启动')
+                if self.stop and not self.ban:
+                    raise ValueError('已取消在线启动')
                 self.bridge=self.control(world,identity,game_name=b['name'])
                 pending.parent.mkdir(parents=True,exist_ok=True)
                 pending.write_text(json.dumps({'room':self.room,'parent':head,'epoch':lease['epoch'],'identity':identity,'state':'loading'}),encoding='utf-8')
@@ -344,10 +371,15 @@ class SharedSession:
                 self.guard.check()
                 event('host.launch',room=self.room,epoch=lease['epoch'],version=environment['minecraft'],loader=environment['loader'],loader_version=environment['loader_version'],world=world)
                 self.state('loading',message='正在加载指定世界，等待 Agent 与 LAN 就绪')
-                await asyncio.to_thread(self.game,quick_play=('Singleplayer',world.name),bridge_file=self.bridge.config)
+                if not self.ban:
+                    try:
+                        await asyncio.to_thread(self.game,quick_play=('Singleplayer',world.name),bridge_file=self.bridge.config)
+                    except ValueError:
+                        if not self.ban or self.process is not None:
+                            raise
                 deadline=time.monotonic()+self.start_timeout
                 next_log_check=0
-                while not self.bridge.ready.is_set():
+                while self.process and not self.ban and not self.bridge.ready.is_set():
                     if self.bridge.error:raise ValueError(self.bridge.error)
                     self.guard.check()
                     if environment["loader"] in ("forge","neoforge") and time.monotonic()>=next_log_check:
@@ -364,36 +396,49 @@ class SharedSession:
                         detail=f"游戏提前退出，返回码 {code:#010x}" if code is not None else "等待游戏报告 LAN 就绪超时"
                         raise ValueError(detail+"。本地数据已保留，请另存运行日志。"+(f" 游戏日志：{log_path}" if log_path else ""))
                     await asyncio.sleep(.25)
-                self.notify('status','游戏已开放 LAN，正在验证本机联机端口')
-                await asyncio.to_thread(verify_host_listener,self.bridge.port)
+                host_task=None
+                if self.process and not self.ban:
+                    try:
+                        self.notify('status','游戏已开放 LAN，正在验证本机联机端口')
+                        await asyncio.to_thread(verify_host_listener,self.bridge.port)
+                        if self.bridge.error:raise ValueError(self.bridge.error)
+                        if self.bridge.saved.is_set() or self.process.poll() is not None:
+                            raise ValueError('世界在联机就绪前已退出，本地存档保留')
+                        self.guard.check()
+                        await asyncio.to_thread(self.api,base+'/ready',credentials)
+                        promoted=True
+                        if not self.ban:
+                            host_task=self.network.spawn(self.network.host(self.room,self.bridge.port,on_identity=self.register_peer,
+                                max_players=host_limits.get("players"),allowed_players=host_limits["allowlist"]))
+                            self.state('ready',lan_port=self.bridge.port,message='Host世界与LAN已就绪，等待其他玩家连接；尚无隧道流时不会显示已中继或已直连')
+                            self.notify('status','Host已就绪，正在等待其他玩家连接')
+                        while not self.ban and not self.bridge.saved.is_set():
+                            self.report_game_stats()
+                            if self.bridge.error:raise ValueError(self.bridge.error)
+                            self.guard.check()
+                            if self.stop:self.bridge.stop=True
+                            if self.process.poll() is not None:raise ValueError('Host未报告正常保存，保留本地待恢复数据，云端版本未改变')
+                            await asyncio.sleep(.25)
+                    except (ValueError,OSError):
+                        if not self.ban:
+                            raise
+                if self.ban and self.process:
+                    await self.stop_banned_host()
                 if self.bridge.error:raise ValueError(self.bridge.error)
-                if self.bridge.saved.is_set() or self.process.poll() is not None:
-                    raise ValueError('世界在联机就绪前已退出，本地存档保留')
-                self.guard.check()
-                host_task=self.network.spawn(self.network.host(self.room,self.bridge.port,on_identity=self.register_peer,
-                    max_players=host_limits.get("players"),allowed_players=host_limits["allowlist"]))
-                await asyncio.to_thread(self.api,base+'/ready',credentials)
-                promoted=True
-                self.state('ready',lan_port=self.bridge.port,message='Host世界与LAN已就绪，等待其他玩家连接；尚无隧道流时不会显示已中继或已直连')
-                self.notify('status','Host已就绪，正在等待其他玩家连接')
-                while not self.bridge.saved.is_set():
-                    self.report_game_stats()
-                    if self.bridge.error:raise ValueError(self.bridge.error)
-                    self.guard.check()
-                    if self.stop:self.bridge.stop=True
-                    if self.process.poll() is not None:raise ValueError('Host未报告正常保存，保留本地待恢复数据，云端版本未改变')
-                    await asyncio.sleep(.25)
-                if self.bridge.error:raise ValueError(self.bridge.error)
-                self.state('saving',message='已收到正常保存事件，正在结束联机通道')
-                host_task.cancel();await self.network.close()
-                await asyncio.to_thread(self.api,base+'/uploading',credentials)
+                self.state('saving',message='正在结束联机通道并归档存档')
+                if host_task:
+                    host_task.cancel()
+                await self.network.close()
+                await asyncio.to_thread(self.api,base+'/uploading',credentials,headers=headers)
                 self.state('uploading',message='等待文件锁释放并增量上传最终存档')
                 self.notify('status','游戏已保存，正在等待存档关闭并上传')
-                await self.wait_for_historical_game_exit(environment['minecraft'])
+                if self.process and not self.bridge.unopened.is_set():
+                    await self.wait_for_historical_game_exit(environment['minecraft'])
                 deadline=time.monotonic()+30
                 while True:
                     try:
-                        await asyncio.to_thread(repair,world,b['java'],identity,True,name_data=self.name_data)
+                        if self.process and not self.bridge.unopened.is_set():
+                            await asyncio.to_thread(repair,world,b['java'],identity,True,name_data=self.name_data)
                         break
                     except ValueError as e:
                         if '仍被游戏占用' not in str(e) or time.monotonic()>deadline:raise
@@ -412,9 +457,9 @@ class SharedSession:
                         await asyncio.sleep(.25)
                     if self.process and self.process.poll() is None and not self.bridge.saved.is_set():
                         self.notify('status','游戏尚未退出。请在游戏内关闭世界，本地进度已保留。')
-                if not promoted and (self.process is None or self.process.poll() is not None):
+                if not promoted and (self.process is None or not self.ban and self.process.poll() is not None):
                     try:
-                        await asyncio.to_thread(self.api,base+'/cancel',credentials)
+                        await asyncio.to_thread(self.api,base+'/cancel',credentials,headers=headers)
                         if self.process is None and created_pending:
                             pending.unlink(missing_ok=True)
                         self.notify('status','未就绪的 Host 租约已释放，可重试或检查本地存档')
@@ -428,11 +473,20 @@ class SharedSession:
             if self.bridge and self.process and self.process.poll() is None:
                 # Bridge performs normal disconnect/save, then exits Minecraft.
                 self.bridge.stop=True
-                deadline=time.monotonic()+15
+                deadline=time.monotonic()+(4 if self.ban and self.session_info['role']=='Player' else 15)
                 while self.process.poll() is None and time.monotonic()<deadline:
                     await asyncio.sleep(.25)
                 if self.process.poll() is None:
-                    self.notify('status','游戏仍在结束，请等待；不会强杀可能正在保存的进程')
+                    if self.ban:
+                        self.notify('status','游戏未响应退出指令，正在结束进程；未确认的 Host 数据保留待恢复')
+                        try:
+                            self.process.terminate()
+                            await asyncio.to_thread(self.process.wait,5)
+                        except (OSError, subprocess.TimeoutExpired):
+                            if self.process.poll() is None:
+                                self.notify('status','无法结束游戏进程，请手动关闭；本地存档已保留')
+                    else:
+                        self.notify('status','游戏仍在结束，请等待；不会强杀可能正在保存的进程')
             await self.network.close()
             if self.guard:self.guard.close()
             if self.bridge:await asyncio.to_thread(self.bridge.close)

@@ -72,9 +72,11 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             c.execute("BEGIN IMMEDIATE")
             c.execute("DELETE FROM launch_reservations WHERE room=? AND actor=? AND token=?", (room, actor, token))
 
-    def claim(self, room, actor, confirm_recovery=False, reservation=None):
+    def claim(self, room, actor, confirm_recovery=False, reservation=None, *, authorize=None):
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            if authorize:
+                authorize(c)
             r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
             if not r:
                 raise KeyError(room)
@@ -101,11 +103,12 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             raise Conflict("Expired or superseded host lease")
         return r
 
-    def renew(self, room, actor, token, epoch):
+    def renew(self, room, actor, token, epoch, *, until=None):
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             self._lease(c,room,actor,token,epoch)
-            c.execute("UPDATE rooms SET expires=? WHERE id=?", (self.clock()+self.ttl,room))
+            deadline = self.clock()+self.ttl
+            c.execute("UPDATE rooms SET expires=? WHERE id=?", (min(deadline,until) if until else deadline,room))
 
     def put_blob(self, data):
         h = hashlib.sha256(data).hexdigest()

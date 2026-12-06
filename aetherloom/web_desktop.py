@@ -47,6 +47,7 @@ class Desktop:
         self.login_error = None
         self.login_attempt = 0
         self.session_notice = ""
+        self.ban_notice = None
         self.rooms = []
         self.streams = {}
         self.metrics = {}
@@ -176,6 +177,7 @@ class Desktop:
                         role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
                         login_error=self.login_error, session_notice=self.session_notice,
+                        ban_notice=self.ban_notice if not self.job else None,
                         bindings={room:{key:binding.get(key) for key in ("root","version","name","world")}
                                   for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
@@ -382,8 +384,9 @@ class Desktop:
     def _accept_login(self, result):
         api,self.user = result
         self.api = api
-        api.on_unauthorized = lambda: self._revoke_local(api)
+        api.on_unauthorized = lambda detail=None: self._revoke_local(api,detail)
         self.session_notice = ""
+        self.ban_notice = None
         self.login_error = None
 
     def _clear_login(self):
@@ -398,12 +401,16 @@ class Desktop:
         except OSError:
             self._note("无法清除本机保存的登录凭据")
 
-    def _revoke_local(self, api):
+    def _revoke_local(self, api, detail=None):
         with self.lock:
             if self.api is api:
+                ban = detail if isinstance(detail,dict) and detail.get("code")=="account_banned" else None
+                if self.session:
+                    self.session.revoke(ban)
                 self._clear_login()
-                self.session_notice = "登录已失效，请重新登录 Aetherloom"
-                self._note(self.session_notice)
+                self.ban_notice = ban
+                self.session_notice = "" if ban else "登录已失效，请重新登录 Aetherloom"
+                self._note(ban["message"] if ban else self.session_notice)
 
     def _login(self, body):
         url = body["url"].rstrip("/")
@@ -449,8 +456,13 @@ class Desktop:
         def failed(error):
             if isinstance(error, APIError) and error.status == 401 and self.api is None:
                 self._clear_login()
-                self.session_notice = "登录已失效，请重新登录 Aetherloom"
-                self._note(self.session_notice)
+                detail = error.detail
+                if isinstance(detail,dict) and detail.get("code")=="account_banned":
+                    self.ban_notice = detail
+                    self._note(detail["message"])
+                else:
+                    self.session_notice = "登录已失效，请重新登录 Aetherloom"
+                    self._note(self.session_notice)
         self._work(restore,self._accept_login,on_failure=failed)
 
     def _logout(self, _body):
@@ -477,7 +489,7 @@ class Desktop:
             except APIError as error:
                 if error.status != 401:
                     raise
-                self._revoke_local(api)
+                self._revoke_local(api,error.detail)
                 return
             with self.lock:
                 if self.api is not api:
@@ -703,8 +715,13 @@ class Desktop:
         def run():
             session = session_type(api.url,api.token,self.directory/"cache",room["id"],binding,
                                    self._notify,bool(body.get("recover")),game_accounts=self.skin_accounts)
-            session.api.on_unauthorized = api.on_unauthorized
+            def unauthorized(detail=None):
+                session.revoke(detail)
+                api.on_unauthorized(detail)
+            session.api.on_unauthorized = unauthorized
             with self.lock:
+                if self.api is not api:
+                    return
                 self.session = session
             try:
                 asyncio.run(session.run())

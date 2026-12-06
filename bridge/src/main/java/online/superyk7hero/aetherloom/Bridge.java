@@ -39,6 +39,7 @@ public class Bridge {
     private volatile IntegratedServer pendingServer;
     private long nextPoll = 0;
     private volatile boolean stop = false;
+    private volatile boolean stopRequested = false;
     private ServerStatusPinger pinger;
     private ServerData targetServer;
     private long joinDeadline;
@@ -140,8 +141,9 @@ public class Bridge {
     }
 
     private void stopped(ServerStoppedEvent event) {
+        boolean startedBeforeLan = stopRequested && pendingServer == event.getServer();
         pendingServer = null;
-        if (!loaded || !(event.getServer() instanceof IntegratedServer server) || !selected(server)) return;
+        if ((!loaded && !startedBeforeLan) || !(event.getServer() instanceof IntegratedServer server) || !selected(server)) return;
         loaded = false;
         try { event("saved", 0, server); }
         catch (Exception e) { System.err.println("Aetherloom: saved event was not acknowledged; retain local recovery data."); }
@@ -204,6 +206,14 @@ public class Bridge {
             http.sendAsync(request().POST(HttpRequest.BodyPublishers.ofString(gson.toJson(data))).build(),HttpResponse.BodyHandlers.discarding())
                 .whenComplete((response,error)->statsPending.set(false));
         }
+        if (stop) {
+            stopRequested = true;
+            stop = false;
+            System.out.println("Aetherloom: stopping managed world");
+            if (mc.level != null || mc.getSingleplayerServer() != null) leave();
+            else mc.stop();
+            return;
+        }
         if (config.has("join")) join(mc);
         if (finished && mc.level == null && mc.getSingleplayerServer() == null) {
             finished = false;
@@ -216,13 +226,6 @@ public class Bridge {
         if (pending != null && mc.player != null && mc.level != null && mc.getSingleplayerServer() == pending) {
             pendingServer = null;
             open(pending);
-        }
-        if (stop) {
-            stop = false;
-            System.out.println("Aetherloom: stopping managed world");
-            if (mc.level != null || mc.getSingleplayerServer() != null) leave();
-            else mc.stop();
-            return;
         }
         long now = System.currentTimeMillis();
         if (now < nextPoll) return;

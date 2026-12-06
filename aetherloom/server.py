@@ -156,6 +156,13 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         def panel_css():
             return FileResponse(static/'panel.css', media_type='text/css')
 
+    def ban_detail(notice):
+        return {"code":"account_banned", "message":"账号已被管理员封禁",
+                "reason":notice["reason"], "expires_at":notice["ban_expires"]}
+
+    def revoked_ban(c, hashed, now):
+        return c.execute("SELECT * FROM ban_notices WHERE token=? AND until_at>?", (hashed,now)).fetchone()
+
     def authenticate(authorization: str = Header(default="")):
         token = authorization.removeprefix("Bearer ")
         hashed = hashlib.sha256(token.encode()).hexdigest()
@@ -164,8 +171,9 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             row = c.execute(f"""SELECT a.name,a.role FROM sessions s JOIN accounts a ON a.name=s.actor
                 LEFT JOIN account_settings p ON p.name=a.name LEFT JOIN account_bans b ON b.name=a.name
                 WHERE s.token=? AND s.expires>? AND {ACCOUNT_ENABLED}""",(hashed,now,now)).fetchone()
-        if not row:
-            raise HTTPException(401,"请先登录 Aetherloom")
+            if not row:
+                notice = revoked_ban(c, hashed, now)
+                raise HTTPException(401,ban_detail(notice) if notice else "请先登录 Aetherloom")
         session_presence.heartbeat(hashed)
         return {**dict(row), "panel_session": token.startswith("panel.")}
 
@@ -202,6 +210,29 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         if user['role']!='root' and r['owner']!=user['name'] and not joined:raise HTTPException(403,'请先加入此共享房间')
         return user
 
+    def host_write(room: str, authorization: str = Header(default=""),
+                   x_lease: str = Header(default=""), x_epoch: int = Header(default=0),
+                   x_recovery: str = Header(default="")):
+        try:
+            return participant(room, authenticate(authorization))
+        except HTTPException as error:
+            token = authorization.removeprefix("Bearer ")
+            if error.status_code != 401 or not x_lease or x_recovery or token.startswith("panel."):
+                raise
+            hashed = hashlib.sha256(token.encode()).hexdigest()
+            with store.connect() as c:
+                now = time.time()
+                notice = revoked_ban(c, hashed, now)
+                if not notice:
+                    raise error
+                grant = c.execute("SELECT until_at FROM ban_host_drains WHERE room=? AND actor=? AND epoch=? AND until_at>?",
+                                  (room,notice["actor"],x_epoch,now)).fetchone()
+                if not grant:
+                    raise error
+                store._lease(c, room, notice["actor"], x_lease, x_epoch)
+                return {"name":notice["actor"], "drain_until":grant["until_at"],
+                        "ban":ban_detail(notice)}
+
     from .relay import Relay
     relay=Relay(store,authenticate,participant)
     app.state.relay=relay
@@ -226,10 +257,16 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return relay.pending(room,user['name'])
 
     @app.post('/api/rooms/{room}/ready')
-    def ready(room:str,body:Lease,user=Depends(participant)):
+    def ready(room:str,body:Lease,authorization:str=Header(default=""),user=Depends(participant)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             store._lease(c,room,user['name'],body.token,body.epoch)
+            if c.execute("SELECT 1 FROM ban_host_drains WHERE room=? AND epoch=?", (room,body.epoch)).fetchone():
+                hashed=hashlib.sha256(authorization.removeprefix("Bearer ").encode()).hexdigest()
+                notice=revoked_ban(c,hashed,time.time())
+                if notice:
+                    raise HTTPException(401,ban_detail(notice))
+                raise Conflict("Host正在结束，不能公布房间")
             c.execute("UPDATE rooms SET state='ready' WHERE id=?",(room,))
         return {'ok':True}
 
@@ -646,19 +683,26 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {"ok":True}
 
     @app.post("/api/rooms/{room}/claim")
-    def claim(room:str,body:Claim,user=Depends(participant)):
+    def claim(room:str,body:Claim,authorization:str=Header(default=""),user=Depends(participant)):
+        def authorize(connection):
+            hashed=hashlib.sha256(authorization.removeprefix("Bearer ").encode()).hexdigest()
+            now=time.time()
+            if not connection.execute("SELECT 1 FROM sessions WHERE token=? AND actor=? AND expires>?",
+                                      (hashed,user["name"],now)).fetchone():
+                notice=revoked_ban(connection,hashed,now)
+                raise HTTPException(401,ban_detail(notice) if notice else "请先登录 Aetherloom")
         try:
-            return store.claim(room,user["name"],body.confirm_recovery,body.reservation)
+            return store.claim(room,user["name"],body.confirm_recovery,body.reservation,authorize=authorize)
         except KeyError:
             raise HTTPException(404,"实例不存在")
 
     @app.post("/api/rooms/{room}/renew")
-    def renew(room:str,body:Lease,user=Depends(participant)):
-        store.renew(room,user["name"],body.token,body.epoch)
-        return {"ok":True}
+    def renew(room:str,body:Lease,user=Depends(host_write)):
+        store.renew(room,user["name"],body.token,body.epoch,until=user.get("drain_until"))
+        return {"ok":True, **({"ban":user["ban"]} if user.get("ban") else {})}
 
     @app.post('/api/rooms/{room}/cancel')
-    def cancel_unloaded(room:str,body:Lease,user=Depends(participant)):
+    def cancel_unloaded(room:str,body:Lease,user=Depends(host_write)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             r=store._lease(c,room,user['name'],body.token,body.epoch)
@@ -668,7 +712,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {'ok':True}
 
     @app.post('/api/rooms/{room}/uploading')
-    def begin_upload(room:str,body:Lease,user=Depends(participant)):
+    def begin_upload(room:str,body:Lease,user=Depends(host_write)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             store._lease(c,room,user['name'],body.token,body.epoch)
@@ -676,7 +720,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {'ok':True}
 
     @app.post("/api/rooms/{room}/commit")
-    def commit(room:str,body:Commit,user=Depends(participant)):
+    def commit(room:str,body:Commit,user=Depends(host_write)):
         return {"version":store.commit(room,user["name"],body.token,body.epoch,body.parent,body.manifest)}
 
     def recovery_permission(c,room,actor,ticket):
@@ -722,7 +766,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     # Uploads are lease-scoped; a regular login cannot fill arbitrary worlds.
     @app.put("/api/rooms/{room}/blobs/{digest}")
     async def put_blob(room:str,digest:str,request:Request,
-                       x_lease:str=Header(default=''),x_epoch:int=Header(default=0),x_recovery:str=Header(default=''),user=Depends(participant)):
+                       x_lease:str=Header(default=''),x_epoch:int=Header(default=0),x_recovery:str=Header(default=''),user=Depends(host_write)):
         if not re.fullmatch("[0-9a-f]{64}",digest):
             raise HTTPException(400,"非法哈希")
         def verify_upload():
@@ -755,9 +799,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {"version":r["id"],"manifest":json.loads(r["manifest"]) if r["manifest"] else {}}
 
     @app.post('/api/rooms/{room}/missing')
-    def missing(room:str,body:dict,user=Depends(participant)):
+    def missing(room:str,body:dict,user=Depends(host_write)):
         with store.connect() as c:
-            if body.get('recovery'):recovery_permission(c,room,user['name'],body['recovery'])
+            if body.get('recovery'):
+                if user.get('ban'):
+                    raise HTTPException(401,user['ban'])
+                recovery_permission(c,room,user['name'],body['recovery'])
             else:
                 lease=Lease(**body['lease'])
                 store._lease(c,room,user['name'],lease.token,lease.epoch)

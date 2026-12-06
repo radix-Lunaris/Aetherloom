@@ -297,6 +297,18 @@
     <div id="member-list" class="member-list"></div>
     <form method="dialog" class="member-dialog-footer"><button>关闭</button></form>
   </dialog>
+  <dialog id="ban-dialog" class="ban-dialog" aria-labelledby="ban-title" aria-describedby="ban-description">
+    <div class="ban-content">
+      <div class="ban-symbol" aria-hidden="true">!</div>
+      <h2 id="ban-title"></h2>
+      <p id="ban-description">服务器账号状态已变更，Aetherloom 已将你退出登录。</p>
+      <div class="ban-details">
+        <p id="ban-expiry"></p>
+        <p id="ban-reason" hidden></p>
+      </div>
+      <form method="dialog"><button class="primary" autofocus>知道了</button></form>
+    </div>
+  </dialog>
   <dialog id="login">
     <form id="login-form">
       <div class="dialog-brand"><img src="mark.png" alt=""><span>AETHERLOOM ACCOUNT</span></div>

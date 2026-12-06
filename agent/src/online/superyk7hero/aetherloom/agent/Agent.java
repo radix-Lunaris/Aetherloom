@@ -239,7 +239,7 @@ public final class Agent {
             if(!config.containsKey("join")) {Object server=call(event,"getServer");boolean selected=selected(server);System.out.println("AETHERLOOM_AGENT_SERVER_STARTED selected="+selected);if(selected)pending=server;}
         }));
         listen(bus,"net.minecraftforge.event.server.ServerStoppedEvent",checked(event->{
-            Object server=call(event,"getServer");if(loaded && selected(server)) {loaded=false;emit("saved",0);}
+            Object server=call(event,"getServer");if((loaded || stop && pending==server) && selected(server)) {loaded=false;pending=null;emit("saved",0);}
         }));
         if(configurationApi)listen(bus,"net.minecraftforge.event.network.GatherLoginConfigurationTasksEvent",checked(Agent::configurationIdentity));
         else listen(bus,"net.minecraftforge.event.entity.player.PlayerNegotiationEvent",checked(event->{
@@ -303,7 +303,7 @@ public final class Agent {
             System.out.println("AETHERLOOM_AGENT_LIFECYCLE "+phase+" loaded="+loaded+" halt="+(server==haltedServer));
             if(phase.equals("crash")){fail(new IllegalStateException("Integrated server crashed; save is unconfirmed"));return;}
             if(phase.equals("halt")){haltedServer=server;return;}
-            if(phase.equals("saved") && server==haltedServer && loaded && reports.isEmpty()) {loaded=false;emit("saved",0);}
+            if(phase.equals("saved") && server==haltedServer && (loaded || stop) && reports.isEmpty()) {loaded=false;pending=null;emit("saved",0);}
         }catch(Throwable error){fail(error);}
     }
     static UUID profileId(Object profile) throws Exception {
@@ -499,9 +499,17 @@ public final class Agent {
             }
             if(joined && player==null && level==null)finished=true;
             else if(!joined && player!=null && level!=null && server==null) {checkIdentity(player);emit("joined",0);joined=true;loaded=true;}
-            else if(!connecting && !joined)join(mc);
+            else if(!stop && !connecting && !joined)join(mc);
         }
         if(finished && level==null && server==null) {exitRequested=true;call(mc,"stop");return;}
+        if(stop && !stopping && !config.containsKey("join")) {
+            stopping=true;
+            if(server!=null || level!=null)leave(mc);
+            else if(!worldOpenRequested && pending==null && Boolean.parseBoolean(config.getProperty("open_world"))) {
+                emit("unopened",0);
+            } else call(mc,"stop");
+            return;
+        }
         Object candidate=pending;
         if(candidate!=null && server==candidate && player!=null && level!=null) {
             if(directHooks && (
@@ -788,7 +796,7 @@ public final class Agent {
     }
     static void emit(String event,int port) {
         // Never block a render/server thread on HTTP.
-        io.submit(()->{try{request("","{\"event\":"+quote(event)+",\"port\":"+port+",\"world\":"+quote(config.getProperty("world"))+",\"uuid\":"+quote(config.getProperty("identity"))+",\"protocol\":1,\"component\":\"agent\",\"capabilities\":[\"world\",\"lan\",\"join\",\"identity\",\"saved\",\"exit\"]}");if("saved".equals(event))finished=true;}
+        io.submit(()->{try{request("","{\"event\":"+quote(event)+",\"port\":"+port+",\"world\":"+quote(config.getProperty("world"))+",\"uuid\":"+quote(config.getProperty("identity"))+",\"protocol\":1,\"component\":\"agent\",\"capabilities\":[\"world\",\"lan\",\"join\",\"identity\",\"saved\",\"exit\"]}");if("saved".equals(event) || "unopened".equals(event))finished=true;}
             catch(Throwable error){fail(error);}});
     }
     static void emitStats(int count) {

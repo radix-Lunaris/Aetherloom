@@ -1,18 +1,28 @@
 "use strict";
 const {t,banNotice}=window.AetherloomI18n;
-let token="", role="", messageTimer, refreshing=false, refreshFailures=0;
+let token="", role="", messageTimer, refreshing=false, refreshFailures=0, signingOut=false;
 let panelAccess=null;
 const rowCache=new Map();
 const el=id=>document.getElementById(id);
 function message(text,error=false){
+ if(signingOut)return;
  const node=el("message");node.textContent=text;node.classList.toggle("error",error);node.hidden=false;
  clearTimeout(messageTimer);messageTimer=setTimeout(()=>{node.hidden=true;},error?12000:4000);
 }
 async function api(path,body,method){
- const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
+ const requestToken=token;
+ const headers={"Content-Type":"application/json"};
+ if(requestToken)headers.Authorization="Bearer "+requestToken;
  const response=await fetch(new URL("api/"+path,location.href),{method:method||(body?"POST":"GET"),headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit"});
  const data=await response.json();
  if(!response.ok){
+  if(response.status===401&&requestToken&&token===requestToken){
+   signingOut=true;
+   token="";
+   forgetSession();
+   el("workspace").hidden=true;
+   location.replace(location.pathname);
+  }
   const detail=data.detail,ban=banNotice(detail);
   const text=ban?[ban.title,ban.reason,ban.expiry].filter(Boolean).join("\n")
    :typeof detail==="string"?t(detail):t("请求失败，请稍后重试");
@@ -548,6 +558,7 @@ el("login").onsubmit=async e=>{
  button.disabled=true;notice.hidden=true;
  try{await enter(await api("panel/login",{username:el("username").value,password:el("password").value}),"overview");el("password").value="";}
  catch(error){
+  if(signingOut)return;
   const ban=banNotice(error.detail);
   notice.replaceChildren(element("strong","",ban?.title||error.message));
   if(ban?.reason)notice.append(element("p","",ban.reason));

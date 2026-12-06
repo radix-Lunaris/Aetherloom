@@ -22,6 +22,10 @@ class APIError(ValueError):
         super().__init__(message if isinstance(message,str) else f"HTTP {status}")
 
 
+def lease_headers(lease):
+    return {'X-Lease': lease['token'], 'X-Epoch': str(lease['epoch'])}
+
+
 class API:
     def __init__(self,url,token):
         self.url,self.token=url.rstrip('/'),token
@@ -46,7 +50,7 @@ class API:
             try:detail=json.load(e).get('detail',str(e))
             except (ValueError,TypeError,AttributeError):detail=str(e)
             if e.code==401 and self.on_unauthorized:
-                self.on_unauthorized()
+                self.on_unauthorized(detail)
             raise APIError(e.code,detail) from None
 
 
@@ -61,8 +65,10 @@ class LeaseGuard:
     def run(self):
         while not self.stopped.wait(5):
             try:
-                self.api('/api/rooms/'+self.room+'/renew',self.lease)
+                result = self.api('/api/rooms/'+self.room+'/renew',self.lease,headers=lease_headers(self.lease))
                 self.last_renewed=time.monotonic()
+                if result.get('ban') and self.api.on_unauthorized:
+                    self.api.on_unauthorized(result['ban'])
             except Exception as e:self.error=e;self.stopped.set();break
 
     def check(self):
@@ -95,7 +101,7 @@ class CloudWorld:
             for offset in range(0,len(hashes),4096):
                 scope={'recovery':recovery} if recovery else {'lease':lease}
                 batch=hashes[offset:offset+4096]
-                result=self.api(base+'/missing',dict(scope,hashes=batch))['missing']
+                result=self.api(base+'/missing',dict(scope,hashes=batch),headers=lease_headers(lease) if lease else None)['missing']
                 if not set(result).issubset(batch):raise ValueError('服务器缺失块响应无效')
                 missing.extend(result)
                 report.emit('compare',min(offset+4096,len(hashes)),len(hashes),35,40,'blocks','比对云端缺失块')
@@ -103,14 +109,14 @@ class CloudWorld:
             report.emit('transfer',0,total,40,95,message='增量上传',workers=self.workers if total else None)
             def upload_block(h):
                 data=(self.cache.root/'blobs'/h[:2]/h).read_bytes()
-                headers={'X-Recovery':recovery} if recovery else {'X-Lease':lease['token'],'X-Epoch':str(lease['epoch'])}
+                headers={'X-Recovery':recovery} if recovery else lease_headers(lease)
                 self.api(base+'/blobs/'+h,data,method='PUT',headers=headers)
                 return len(data)
             for size in transfer(missing,upload_block,self.workers):
                 sent+=size;report.emit('transfer',sent,total,40,95,message='增量上传',workers=self.workers)
             report.emit('commit',1,1,95,99,'steps','正在验证并提交云端版本')
             if recovery:version=self.api(base+'/recoveries',dict(ticket=recovery,parent=parent,manifest=manifest))['candidate']
-            else:version=self.api(base+'/commit',dict(lease,parent=parent,manifest=manifest))['version']
+            else:version=self.api(base+'/commit',dict(lease,parent=parent,manifest=manifest),headers=lease_headers(lease))['version']
             report.finish('恢复候选上传完成' if recovery else '权威存档提交成功')
             return version
 

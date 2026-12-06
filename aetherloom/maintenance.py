@@ -78,10 +78,18 @@ def collect(store, *, grace=3600, batch=1024, dry_run=False, verify=False):
     return result
 
 
+def prune_ban_records(store):
+    with store.connect() as c:
+        now = store.clock()
+        c.execute("DELETE FROM ban_notices WHERE until_at<=?", (now,))
+        c.execute("DELETE FROM ban_host_drains WHERE until_at<=?", (now,))
+
+
 async def worker(store):
     while True:
         await asyncio.sleep(max(60,int(os.environ.get('AETHERLOOM_GC_INTERVAL','600'))))
         try:
+            await asyncio.to_thread(prune_ban_records,store)
             result=await asyncio.to_thread(collect,store,grace=max(0,int(os.environ.get('AETHERLOOM_GC_GRACE','3600'))))
             if result["deleted"]:
                 logging.getLogger("aetherloom").info("Cloud GC reclaimed %s bytes in %s blocks",result["bytes_freed"],result["deleted"])

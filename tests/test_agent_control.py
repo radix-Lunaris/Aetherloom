@@ -73,6 +73,28 @@ class AgentControlTests(unittest.TestCase):
             finally:control.close()
             self.assertFalse(path.exists());self.assertFalse(control.config.exists())
 
+    def test_stopping_host_can_confirm_save_before_lan_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            control = BridgeControl(Path(directory)/"world", offline_uuid("Host"), backend="agent")
+            try:
+                config = json.loads(control.config.read_text())
+                def send(event, **fields):
+                    body = dict(event=event, world=str(control.world), uuid=control.identity, **fields)
+                    request = urllib.request.Request(config["endpoint"], data=json.dumps(body).encode(),
+                                                     headers={"Authorization":"Bearer "+control.token})
+                    with urllib.request.urlopen(request, timeout=3) as response:
+                        self.assertEqual(response.status,200)
+
+                send("capabilities",protocol=1,component="agent",capabilities=list(CAPABILITIES))
+                with self.assertRaises(urllib.error.HTTPError):
+                    send("saved")
+                control.stop=True
+                send("saved")
+                self.assertTrue(control.saved.is_set())
+                self.assertFalse(control.ready.is_set())
+            finally:
+                control.close()
+
     def test_stable_backend_is_default_and_invalid_is_rejected(self):
         self.assertEqual(select_backend({}),'bridge')
         self.assertEqual(select_backend({'control_backend':'agent'}),'agent')

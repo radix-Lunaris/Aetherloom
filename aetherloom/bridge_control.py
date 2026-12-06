@@ -14,7 +14,7 @@ class BridgeControl:
         self.game_name=game_name
         self.name_data=name_data
         self.token=secrets.token_urlsafe(32)
-        self.ready=threading.Event();self.saved=threading.Event();self.stop=False;self.port=None
+        self.ready=threading.Event();self.saved=threading.Event();self.unopened=threading.Event();self.stop=False;self.port=None
         self.error=None;self.world_players=None
         self.backend=backend;self.capabilities=set();self.component=None
         self.peer_identities={}
@@ -62,7 +62,11 @@ class BridgeControl:
                         port=int(data['port'])
                         if not ((inspect and port==0) or (not inspect and 1<=port<=65535)):raise ValueError('Invalid port')
                         control.port=port;control.ready.set()
-                    elif data['event']=='saved' and control.ready.is_set():control.saved.set()
+                    elif data['event']=='saved' and not join and (
+                            control.ready.is_set() or control.stop and (control.backend!='agent' or control.capabilities)):
+                        control.saved.set()
+                    elif data['event']=='unopened' and not join and control.stop and control.capabilities and not control.ready.is_set():
+                        control.unopened.set()
                     elif data['event']=='joined' and join:
                         if control.backend=='agent' and not control.capabilities:raise ValueError('Missing capabilities handshake')
                         control.ready.set()

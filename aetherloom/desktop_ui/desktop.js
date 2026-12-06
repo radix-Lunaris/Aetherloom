@@ -322,6 +322,18 @@ function drawLoginError(error){
 function draw(){
  patch("login-error",state.login_error,()=>drawLoginError(state.login_error));
  patch("session-notice",state.session_notice,()=>{if(state.session_notice)toast(t(state.session_notice));});
+ patch("ban-notice",state.ban_notice,()=>{
+  const ban=banNotice(state.ban_notice);
+  if(!ban)return;
+  for(const id of ["online-confirm","login","room-members"]){
+   if(el(id).open)el(id).close();
+  }
+  el("ban-title").textContent=ban.title;
+  el("ban-expiry").textContent=ban.expiry;
+  el("ban-reason").textContent=ban.reason;
+  el("ban-reason").hidden=!ban.reason;
+  if(!el("ban-dialog").open)el("ban-dialog").showModal();
+ });
  el("login-form").querySelector('button.primary').disabled=state.busy;
  if(state.user&&el("login").open)el("login").close();
  if(!state.user&&el("room-members").open)el("room-members").close();

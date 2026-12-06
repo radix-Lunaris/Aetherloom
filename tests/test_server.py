@@ -108,6 +108,52 @@ class ServerTests(unittest.TestCase):
                 deleted=client.post("/api/login",json=credentials)
                 self.assertEqual((deleted.status_code,deleted.json()["detail"]),(401,"账号不存在"))
 
+    def test_banned_host_can_commit_only_the_existing_lease(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(directory)
+            store = app.state.store
+            for name, role in (("root", "root"), ("host", "player"), ("peer", "player")):
+                add_user(store, name, "pass-1234", role)
+            with TestClient(app) as client:
+                def login(name):
+                    result = client.post("/api/login", json={"username":name,"password":"pass-1234"})
+                    return {"Authorization":"Bearer " + result.json()["token"]}
+
+                root, host, peer = [login(name) for name in ("root", "host", "peer")]
+                room = client.post("/api/rooms", headers=host, json={}).json()["id"]
+                path = f"/api/rooms/{room}"
+                client.post(path+"/join", headers=peer, json={}).raise_for_status()
+                lease = client.post(path+"/claim", headers=host, json={}).json()
+                client.post(path+"/ready", headers=host, json=lease).raise_for_status()
+                scope = {**host, "X-Lease":lease["token"], "X-Epoch":str(lease["epoch"])}
+                client.patch("/api/users/host", headers=root,
+                             json={"disabled":True, "ban_minutes":30, "ban_reason":"规则测试"}).raise_for_status()
+
+                notice = client.get("/api/me", headers=host)
+                self.assertEqual(notice.status_code,401)
+                self.assertEqual(notice.json()["detail"]["reason"],"规则测试")
+                self.assertEqual(client.get(path+"/head", headers=scope).status_code,401)
+                self.assertEqual(client.post(path+"/ready", headers=scope, json=lease).status_code,401)
+                self.assertEqual(client.post(path+"/recoveries/start", headers=scope).status_code,401)
+                self.assertEqual(client.post(path+"/missing", headers=scope, json={"recovery":"x"}).status_code,401)
+                self.assertEqual(client.post(path+"/claim", headers=peer, json={}).status_code,409)
+
+                renewed = client.post(path+"/renew", headers=scope, json=lease)
+                self.assertEqual(renewed.json()["ban"],notice.json()["detail"])
+                client.post(path+"/uploading", headers=scope, json=lease).raise_for_status()
+                data = b"verified world data"
+                digest = hashlib.sha256(data).hexdigest()
+                missing = client.post(path+"/missing", headers=scope, json={"lease":lease,"hashes":[digest]})
+                self.assertEqual(missing.json()["missing"],[digest])
+                client.put(path+"/blobs/"+digest, headers=scope, content=data).raise_for_status()
+                manifest = {"level.dat":{"size":len(data),"pieces":[[0,len(data),digest]]}}
+                body = {**lease, "parent":lease["head"], "manifest":manifest}
+                result = client.post(path+"/commit", headers=scope, json=body)
+                result.raise_for_status()
+                self.assertEqual(client.get(path+"/head", headers=peer).json()["version"],result.json()["version"])
+                self.assertIn(client.post(path+"/commit", headers=scope, json=body).status_code,(401,409))
+                client.post(path+"/claim", headers=peer, json={}).raise_for_status()
+
     def test_activity_is_counted_at_password_login_and_root_stays_first(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory,patch.dict("os.environ",{"AETHERLOOM_TRUSTED_PROXY_IPS":"172.18.0.1"}):

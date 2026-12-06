@@ -817,3 +817,28 @@ body:has(#task-progress:not([hidden])) .main-area { padding-bottom:108px; }
 .member-controls .danger-action { color:var(--danger); }
 .member-dialog-footer { display:flex; justify-content:flex-end; padding:13px 24px; border-top:1px solid var(--line); }
 .member-dialog-footer button { min-width:90px; }
+
+.ban-dialog {
+  width: min(440px, calc(100vw - 36px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface-strong);
+  box-shadow: 0 24px 72px rgb(9 14 27 / 32%);
+}
+.ban-content { display: grid; gap: 12px; padding: 28px; }
+.ban-content :is(h2, p) { margin: 0; }
+.ban-symbol {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 23px;
+  font-weight: 750;
+}
+.ban-details { display: grid; gap: 7px; padding: 12px 14px; border-radius: 12px; background: var(--surface-soft); overflow-wrap: anywhere; }
+.ban-details p:first-child { font-weight: 650; }
+.ban-content form { display: flex; justify-content: flex-end; margin-top: 6px; }

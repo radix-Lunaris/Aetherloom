@@ -634,6 +634,8 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 账号封禁|Account suspension|アカウント停止
 当前账号可登录。|This account can sign in.|このアカウントはログインできます。
 保存账号设置|Save account settings|アカウント設定を保存
+服务器账号状态已变更，Aetherloom 已将你退出登录。|Your server account status changed, and Aetherloom has signed you out.|サーバーのアカウント状態が変更されたため、Aetherloom からログアウトしました。
+知道了|OK|閉じる
 登录记录从 1.2.1 开始统计。|Login activity is recorded from version 1.2.1.|ログイン履歴はバージョン 1.2.1 から記録されます。
 在线状态|Online status|オンライン状態
 登录次数|Logins|ログイン回数
