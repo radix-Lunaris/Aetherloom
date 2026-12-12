@@ -112,19 +112,28 @@ function deleteInvite(item){
 
 function renderInvite(item,writable){
  const row=element("tr","invite-record");
- row.id="invite-"+item.id;
- const code=element("div","invite-value"),copy=element("button","invite-copy","⧉");
- copy.type="button";
- copy.title=t("复制授权码");
- copy.setAttribute("aria-label",copy.title);
- copy.onclick=async()=>{
-  try{
-   await navigator.clipboard.writeText(item.code);
-   copy.textContent="✓";
-   setTimeout(()=>copy.textContent="⧉",1600);
-  }catch{message(t("复制失败，请手动复制"),true);}
- };
- code.append(element("strong","invite-code",item.code),copy);
+ const code=element("div","invite-value");
+ if(item.redacted){
+  const mask=element("span","invite-redacted");
+  mask.setAttribute("role","img");
+  mask.setAttribute("aria-label",t("授权码已隐藏"));
+  mask.append(lockIcon());
+  code.append(mask);
+ }else{
+  row.id="invite-"+item.id;
+  const copy=element("button","invite-copy","⧉");
+  copy.type="button";
+  copy.title=t("复制授权码");
+  copy.setAttribute("aria-label",copy.title);
+  copy.onclick=async()=>{
+   try{
+    await navigator.clipboard.writeText(item.code);
+    copy.textContent="✓";
+    setTimeout(()=>copy.textContent="⧉",1600);
+   }catch{message(t("复制失败，请手动复制"),true);}
+  };
+  code.append(element("strong","invite-code",item.code),copy);
+ }
  inviteCell(row).append(code);
  inviteCell(row).append(element("span","badge accent",String(item.remaining)));
  const expiry=inviteCell(row);
@@ -138,7 +147,8 @@ function renderInvite(item,writable){
  inviteCell(row,item.note||"—").className="invite-note";
  inviteCell(row).append(element("strong","invite-creator",item.creator));
  inviteCell(row,t(inviteLabels[item.directory_access]));
- if(writable){
+ if(writable&&item.redacted)inviteCell(row).append(lockIcon());
+ else if(writable){
   const remove=element("button","invite-remove compact",t("删除"));
   remove.type="button";
   remove.onclick=()=>deleteInvite(item);
@@ -162,9 +172,9 @@ async function refreshInvites(){
  }
  if(serial!==inviteGeneration)return;
  inviteClock=result.server_time*1000-Date.now();
- const {mode,items,quota,masked}=result;
+ const {mode,items,quota}=result;
  const permanent=result.can_issue_permanent===true;
- const signature=JSON.stringify([mode,items,quota,masked,permanent]);
+ const signature=JSON.stringify([mode,items,quota,permanent]);
  if(signature===inviteSignature)return;
  inviteSignature=signature;
  inviteAccess=mode;
@@ -175,18 +185,15 @@ async function refreshInvites(){
  const heading=el("invite-state");
  heading.replaceChildren();
  if(locked)heading.append(lockIcon());
- heading.append(document.createTextNode(mode==="limited"?t("剩余创建次数")+" · "+quota:t(grantLabels[mode])));
+ heading.append(document.createTextNode(!writable?t("无权限"):mode==="limited"?t("剩余创建次数")+" · "+quota:t(grantLabels[mode])));
  el("invite-danger").hidden=!writable;
  el("invite-count").textContent=items.length;
  const rows=items.map(item=>renderInvite(item,writable));
- if(masked||!items.length){
-  const row=element("tr",masked?"invite-masked":"");
+ if(!items.length){
+  const row=element("tr");
   const cell=inviteCell(row);
   cell.colSpan=writable?7:6;
-  if(masked){
-   cell.append(element("span","invite-redacted","••••••••••   ••••   ••••••••"),lockIcon(),
-               document.createTextNode(t("其他授权码已隐藏")));
-  }else cell.append(element("p","muted",t("暂无活动授权码")));
+  cell.append(element("p","muted",t("暂无活动授权码")));
   rows.push(row);
  }
  el("invite-rows").replaceChildren(...rows);
@@ -255,7 +262,7 @@ function attachInviteGrant(item,before){
     choices.hidden=level!=="view"||view!=="view_selected";
     count.disabled=quota.hidden=level!=="operate"||operation!=="limited";
     help.textContent=t(level==="hidden"?"隐藏授权码入口。":level==="view"?
-      (view==="view_selected"?"仅显示已勾选的授权码。新创建的码默认不可见。":"可查看并复制所有当前和未来的授权码。"):
+      (view==="view_selected"?"仅显示已勾选的码值，其余授权码仍展示基本信息。新增码默认遮挡。":"可查看并复制所有当前和未来的授权码。"):
       (operation==="limited"?"每生成一个码消耗一次额度，仅可管理自己创建的码。":"可创建、查看和删除所有授权码。"));
    }
    update();

@@ -159,20 +159,28 @@ def install(app, store, authenticate, client_ip):
             mode = grant["mode"]
             if mode == "hidden":
                 raise HTTPException(404)
-            query = "SELECT id,code,creator,remaining,expires_at,note,directory_access FROM registration_codes WHERE "+ACTIVE
-            args = [now]
+            # Return public metadata for each active code. Only reveal the secret and
+            # actionable id to its authorized viewers, even on a direct API request.
+            args = []
+            allowed = "1"
             if mode == "limited":
-                query += " AND creator=?"
+                allowed = "creator=?"
                 args.append(user["name"])
             elif mode == "view_selected":
-                query += " AND id IN (SELECT code_id FROM registration_visible WHERE actor=?)"
+                allowed = "id IN (SELECT code_id FROM registration_visible WHERE actor=?)"
                 args.append(user["name"])
-            rows = c.execute(query+" ORDER BY created_at DESC,id", tuple(args)).fetchall()
-            masked = mode == "limited" and bool(c.execute(
-                "SELECT 1 FROM registration_codes WHERE creator<>? AND "+ACTIVE,
-                (user["name"],now)).fetchone())
+            query = ("SELECT id, CASE WHEN "+allowed+" THEN code END AS code, "
+                     "creator,remaining,expires_at,note,directory_access FROM registration_codes WHERE "
+                     +ACTIVE+" ORDER BY created_at DESC,id")
+            items = []
+            for row in c.execute(query, (*args, now)).fetchall():
+                item = dict(row)
+                if item["code"] is None:
+                    del item["id"], item["code"]
+                    item["redacted"] = True
+                items.append(item)
             return {**grant, "can_issue_permanent":user["role"] == "root",
-                    "items":[dict(row) for row in rows], "masked":masked, "server_time":now}
+                    "items":items, "server_time":now}
 
     @app.post("/api/panel/invites", status_code=201)
     def issue(body: Issue, user=Depends(panel)):

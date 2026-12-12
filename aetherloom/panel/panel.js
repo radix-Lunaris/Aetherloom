@@ -13,8 +13,14 @@ async function api(path,body,method){
  const requestToken=token;
  const headers={"Content-Type":"application/json"};
  if(requestToken)headers.Authorization="Bearer "+requestToken;
- const response=await fetch(new URL("api/"+path,location.href),{method:method||(body?"POST":"GET"),headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit"});
- const data=await response.json();
+ const verb=method||(body?"POST":"GET");
+ const controller=new AbortController();
+ const timeout=verb==="GET"?setTimeout(()=>controller.abort(),10000):null;
+ let response,data;
+ try{
+  response=await fetch(new URL("api/"+path,location.href),{method:verb,headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit",signal:controller.signal});
+  data=await response.json();
+ }finally{clearTimeout(timeout);}
  if(!response.ok){
   if(response.status===401&&requestToken&&token===requestToken){
    signingOut=true;
@@ -545,6 +551,7 @@ async function enter(result,view){
  if(result.expires_at && result.expires_at<=Date.now())throw new Error(t("登录已过期"));
  token=result.token;
  const [access,profile]=await Promise.all([api("panel/access"),api("me")]);
+ if(signingOut||token!==result.token)return;
  role=profile.role;panelAccess=access.access;
  document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view==="settings")b.hidden=!panelAccess;});
  applyDirectoryAccess(role==="player"?profile.directory_access:"detailed",true,profile.invite_access);
@@ -552,10 +559,11 @@ async function enter(result,view){
  renderProfile(profile);el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
  el("workspace").hidden=false;el("login-section").hidden=true;
  showView(view==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden"?"overview":view);
- await refresh();
  const expires=result.expires_at||Date.now()+result.expires_in*1000;
  localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
  clearTimeout(expireTimer);expireTimer=setTimeout(()=>{forgetSession();location.reload();},Math.max(0,expires-Date.now()));
+ // A failed dashboard read must not invalidate a verified session.
+ refresh().catch(()=>{if(!signingOut)el("updated").textContent=t("连接中断，自动重试");});
 }
 el("signup-open").onclick=()=>window.openSignup({
  register:body=>api("register",body),
@@ -587,7 +595,23 @@ else {
  try {
   const saved=JSON.parse(localStorage.getItem(sessionKey)||"null");
   if(saved?.token && saved.expires_at>Date.now()){
-   enter(saved,"overview").catch(()=>{token="";forgetSession();el("workspace").hidden=true;el("login-section").hidden=false;});
+   const restore=async()=>{
+    if(signingOut||saved.expires_at<=Date.now()||token&&token!==saved.token)return;
+    try{await enter(saved,"overview");}
+    catch(error){
+     if(signingOut||token!==saved.token)return;
+     token="";
+     el("workspace").hidden=true;
+     el("login-section").hidden=false;
+     if(error.status===401||error.status===403){forgetSession();return;}
+     const notice=el("panel-login-error");
+     notice.textContent=t("连接中断，自动重试");notice.hidden=false;
+     setTimeout(()=>{
+      if(!token&&!el("login-section").hidden&&localStorage.getItem(sessionKey)===JSON.stringify(saved))restore();
+     },2000);
+    }
+   };
+   restore();
   }else forgetSession();
  }catch{forgetSession();}
 }

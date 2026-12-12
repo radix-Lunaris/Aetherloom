@@ -670,7 +670,8 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 复制授权码|Copy invitation code|招待コードをコピー
 复制失败，请手动复制|Copy failed. Select and copy the code manually.|コピーできませんでした。手動でコピーしてください。
 剩余创建次数|Codes left to create|残り発行回数
-其他授权码已隐藏|Other codes are hidden|他のコードは非表示です
+无权限|No permission|権限なし
+授权码已隐藏|Code hidden|コードは非表示です
 暂无活动授权码|No active codes|有効な招待コードはありません
 全部可见|View all|すべて表示
 部分可见|View selected|一部を表示
@@ -681,7 +682,7 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 全选|Select all|すべて選択
 全不选|Clear all|すべて解除
 隐藏授权码入口。|Hide invitation tools.|招待コードの機能を非表示にします。
-仅显示已勾选的授权码。新创建的码默认不可见。|Only selected codes are visible. Future codes are hidden by default.|選択したコードのみ表示します。新しいコードは既定で非表示です。
+仅显示已勾选的码值，其余授权码仍展示基本信息。新增码默认遮挡。|Only selected codes are revealed. Details remain visible for other codes. New codes are masked by default.|選択したコードのみ開示し、他のコードは基本情報を表示します。新しいコードは既定でマスクされます。
 可查看并复制所有当前和未来的授权码。|View and copy all existing and future codes.|現在および今後のすべてのコードを表示・コピーできます。
 每生成一个码消耗一次额度，仅可管理自己创建的码。|Each new code counts once. Only your own codes can be managed.|発行ごとに枠を1回消費します。自分が発行したコードのみ管理できます。
 可创建、查看和删除所有授权码。|Create, view and delete all codes.|すべてのコードを発行、表示、削除できます。

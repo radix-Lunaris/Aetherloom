@@ -84,9 +84,16 @@ class RegistrationTests(unittest.TestCase):
         self.grant("view_selected",selected=[a["id"]])
         c=self.issue()
         listed=self.client.get(self.path,headers=self.member)
-        self.assertEqual([i["id"] for i in listed.json()["items"]],[a["id"]])
+        self.assertEqual(len(listed.json()["items"]), 3)
+        self.assertEqual([i["id"] for i in listed.json()["items"] if not i.get("redacted")],[a["id"]])
+        for row in listed.json()["items"]:
+            if row.get("redacted"):
+                self.assertEqual(set(row), {"redacted","creator","remaining","expires_at","note","directory_access"})
         for hidden in (b,c):
             self.assertNotIn(hidden["code"],listed.text)
+            self.assertNotIn(hidden["id"],listed.text)
+            forged = self.client.get(self.path,headers=self.member,params={"mode":"manage","id":hidden["id"]})
+            self.assertNotIn(hidden["code"],forged.text)
         self.assertEqual(self.client.delete(self.path+"/"+a["id"],headers=self.member).status_code,404)
         self.assertEqual(self.client.post(self.path,headers=self.member,json={"uses":1}).status_code,403)
         self.assertEqual(self.client.get("/api/account-directory",headers=self.member).status_code,404)
@@ -95,12 +102,17 @@ class RegistrationTests(unittest.TestCase):
         self.grant("limited",quota=1)
         own=self.issue(self.member,minutes=10)
         listed=self.client.get(self.path,headers=self.member)
-        self.assertTrue(listed.json()["masked"])
-        for secret in (a["id"],a["code"],"private"):
+        self.assertEqual(len(listed.json()["items"]),4)
+        redacted = [row for row in listed.json()["items"] if row.get("redacted")]
+        self.assertEqual(len(redacted),3)
+        self.assertTrue(any(row["note"]=="private" and row["creator"]=="root" for row in redacted))
+        self.assertIn(own["code"], listed.text)
+        for secret in (a["id"],a["code"],b["code"],c["code"]):
             self.assertNotIn(secret,listed.text)
         self.assertEqual(self.client.delete(self.path+"/"+b["id"],headers=self.member).status_code,404)
         self.client.patch("/api/users/member",headers=self.root,json={"username":"renamed"}).raise_for_status()
-        self.assertEqual(self.client.get(self.path,headers=self.member).json()["items"][0]["creator"],"renamed")
+        rows = self.client.get(self.path,headers=self.member).json()["items"]
+        self.assertEqual([i["creator"] for i in rows if not i.get("redacted")],["renamed"])
         self.client.delete(self.path+"/"+own["id"],headers=self.member).raise_for_status()
         self.assertEqual(self.client.get(self.path,headers=self.member).status_code,404)
         self.grant("manage","staff")
@@ -127,7 +139,7 @@ class RegistrationTests(unittest.TestCase):
                         self.assertEqual(before["quota"], 1)
                     issued = self.issue(actor, minutes=1)
                     after = self.client.get(self.path, headers=actor).json()
-                    item = next(row for row in after["items"] if row["id"] == issued["id"])
+                    item = next(row for row in after["items"] if row.get("id") == issued["id"])
                     self.assertGreater(item["expires_at"], after["server_time"])
         self.assertEqual(len(self.client.get(self.path, headers=self.root).json()["items"]), 6)
 
