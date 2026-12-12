@@ -66,7 +66,7 @@ class RegistrationTests(unittest.TestCase):
     def test_last_use_and_last_issue_are_serialized(self):
         self.grant("limited",quota=1)
         with ThreadPoolExecutor(max_workers=4) as pool:
-            issued=list(pool.map(lambda _:self.client.post(self.path,headers=self.member,json={"uses":1}),range(4)))
+            issued=list(pool.map(lambda _:self.client.post(self.path,headers=self.member,json={"uses":1,"minutes":10}),range(4)))
             self.assertEqual(sorted(r.status_code for r in issued),[201,403,403,403])
             code=next(r.json() for r in issued if r.status_code==201)
             replies=list(pool.map(lambda i:self.register(code,"r"+str(i)),range(4)))
@@ -93,7 +93,7 @@ class RegistrationTests(unittest.TestCase):
         self.grant("view_all")
         self.assertEqual(len(self.client.get(self.path,headers=self.member).json()["items"]),3)
         self.grant("limited",quota=1)
-        own=self.issue(self.member)
+        own=self.issue(self.member,minutes=10)
         listed=self.client.get(self.path,headers=self.member)
         self.assertTrue(listed.json()["masked"])
         for secret in (a["id"],a["code"],"private"):
@@ -108,6 +108,29 @@ class RegistrationTests(unittest.TestCase):
         self.grant("hidden","staff")
         self.assertEqual(self.client.get(self.path,headers=self.staff).status_code,404)
 
+    def test_only_root_can_issue_permanent_codes(self):
+        self.issue()
+        self.issue(minutes=None)
+        listing = self.client.get(self.path, headers=self.root).json()
+        self.assertTrue(listing["can_issue_permanent"])
+        self.assertEqual([item["expires_at"] for item in listing["items"]], [None, None])
+        for name, actor in (("staff", self.staff), ("member", self.member)):
+            for mode in ("manage", "limited"):
+                with self.subTest(name=name, mode=mode):
+                    self.grant(mode, name, quota=int(mode == "limited"))
+                    for body in ({"uses":1}, {"uses":1, "minutes":None}):
+                        denied = self.client.post(self.path, headers=actor, json=body)
+                        self.assertEqual(denied.status_code, 403)
+                    before = self.client.get(self.path, headers=actor).json()
+                    self.assertFalse(before["can_issue_permanent"])
+                    if mode == "limited":
+                        self.assertEqual(before["quota"], 1)
+                    issued = self.issue(actor, minutes=1)
+                    after = self.client.get(self.path, headers=actor).json()
+                    item = next(row for row in after["items"] if row["id"] == issued["id"])
+                    self.assertGreater(item["expires_at"], after["server_time"])
+        self.assertEqual(len(self.client.get(self.path, headers=self.root).json()["items"]), 6)
+
     def test_expiration_and_creator_deletion(self):
         self.grant("limited",quota=1)
         code=self.issue(self.member,minutes=1)
@@ -116,7 +139,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(self.register(code,"late").status_code,400)
         self.assertEqual(self.client.get(self.path,headers=self.member).status_code,404)
         self.grant("limited",quota=1)
-        active=self.issue(self.member)
+        active=self.issue(self.member,minutes=10)
         self.client.delete("/api/users/member",headers=self.root).raise_for_status()
         self.assertEqual(self.register(active,"late").status_code,400)
         add_user(self.store,"member","pass123","player")

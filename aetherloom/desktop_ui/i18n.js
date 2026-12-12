@@ -687,6 +687,7 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 可创建、查看和删除所有授权码。|Create, view and delete all codes.|すべてのコードを発行、表示、削除できます。
 保存权限|Save permissions|権限を保存
 仅 Root 可分配授权码权限|Only Root can grant invitation permissions.|招待コードの権限を付与できるのは Root のみです。
+仅 Root 可创建永久授权码|Only Root can issue codes without an expiry date.|無期限の登録コードを発行できるのは Root のみです。
 没有创建授权码的权限|You cannot issue more codes.|コードを発行する権限がありません。
 授权码权限配置无效|Invalid permission settings.|招待コードの権限設定が無効です。
 授权码已失效，请刷新后重试|A selected code has expired. Refresh and retry.|選択されたコードが失効しました。更新後に再試行してください。

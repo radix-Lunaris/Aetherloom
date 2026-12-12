@@ -250,6 +250,7 @@ button,.primary,.secondary{min-height:39px;padding:0 14px;border:1px solid var(-
 @media(max-width:720px) { #invite-fields { grid-template-columns:minmax(0,1fr); padding:12px; } #invite-submit { grid-column:1; } .invite-time input { padding:0 3px; } }
 @media(prefers-reduced-motion:reduce) { .invite-switch::before { transition:none; } .invite-fresh { animation:none; } }
 
+#invite-tools .invite-forever[hidden] { display:none; }
 #invite-tools .invite-forever { display:flex; align-items:center; gap:7px; }
 #view-accounts .accounts-grid.invites-only #create-user { display:none; }
 @media(min-width:1050px) {

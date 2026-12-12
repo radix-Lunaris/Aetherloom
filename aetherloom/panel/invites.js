@@ -4,7 +4,16 @@ let inviteSignature="", inviteScope, inviteSubmitting=false;
 const inviteLabels={hidden:"不可见",basic:"基础",detailed:"详细"};
 const grantLabels={hidden:"不可见",view_all:"全部可见",view_selected:"部分可见",manage:"可操作",limited:"限次创建"};
 
+function setPermanentAccess(allowed){
+ const fields=el("invite-form").elements;
+ fields.forever.parentElement.hidden=!allowed;
+ fields.forever.disabled=!allowed;
+ if(!allowed)fields.forever.checked=false;
+ for(const field of ["days","hours","minutes"])fields[field].disabled=fields.forever.checked;
+}
+
 function setInviteAccess(mode="hidden"){
+ setPermanentAccess(false);
  inviteAccess=mode;
  inviteGeneration++;
  inviteSignature="";
@@ -16,9 +25,7 @@ function setInviteAccess(mode="hidden"){
   inviteScope=directorySwitch("basic");
   el("invite-scope").append(inviteScope.field);
   const form=el("invite-form");
-  form.elements.forever.onchange=()=>{
-   for(const field of ["days","hours","minutes"])form.elements[field].disabled=form.elements.forever.checked;
-  };
+  form.elements.forever.onchange=()=>setPermanentAccess(!form.elements.forever.disabled);
   form.onsubmit=issueInvite;
  }
 }
@@ -28,11 +35,12 @@ async function issueInvite(event){
  const fields=event.target.elements;
  if(inviteSubmitting||el("invite-fields").disabled)return;
  const minutes=Number(fields.days.value)*1440+Number(fields.hours.value)*60+Number(fields.minutes.value);
- if(!fields.forever.checked&&(minutes<1||minutes>36500*1440)){
+ const permanent=!fields.forever.disabled&&fields.forever.checked;
+ if(!permanent&&(minutes<1||minutes>36500*1440)){
   message(t("有效期须在 1 分钟至 36500 天之间"),true);
   return;
  }
- const body={uses:Number(fields.uses.value),minutes:fields.forever.checked?null:minutes,
+ const body={uses:Number(fields.uses.value),minutes:permanent?null:minutes,
              note:fields.note.value,directory_access:inviteScope.selected()};
  inviteSubmitting=true;
  el("invite-submit").disabled=true;
@@ -155,12 +163,14 @@ async function refreshInvites(){
  if(serial!==inviteGeneration)return;
  inviteClock=result.server_time*1000-Date.now();
  const {mode,items,quota,masked}=result;
- const signature=JSON.stringify([mode,items,quota,masked]);
+ const permanent=result.can_issue_permanent===true;
+ const signature=JSON.stringify([mode,items,quota,masked,permanent]);
  if(signature===inviteSignature)return;
  inviteSignature=signature;
  inviteAccess=mode;
  const writable=mode==="manage"||mode==="limited";
  const locked=!writable||mode==="limited"&&quota===0;
+ setPermanentAccess(permanent);
  el("invite-fields").disabled=locked;
  const heading=el("invite-state");
  heading.replaceChildren();

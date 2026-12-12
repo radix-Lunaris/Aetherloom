@@ -171,7 +171,8 @@ def install(app, store, authenticate, client_ip):
             masked = mode == "limited" and bool(c.execute(
                 "SELECT 1 FROM registration_codes WHERE creator<>? AND "+ACTIVE,
                 (user["name"],now)).fetchone())
-            return {**grant, "items":[dict(row) for row in rows], "masked":masked, "server_time":now}
+            return {**grant, "can_issue_permanent":user["role"] == "root",
+                    "items":[dict(row) for row in rows], "masked":masked, "server_time":now}
 
     @app.post("/api/panel/invites", status_code=201)
     def issue(body: Issue, user=Depends(panel)):
@@ -181,6 +182,8 @@ def install(app, store, authenticate, client_ip):
             prune(c, now)
             user = current_actor(c, user)
             grant = permission(c, user, now)
+            if body.minutes is None and user["role"] != "root":
+                raise HTTPException(403, "仅 Root 可创建永久授权码")
             if grant["mode"] == "limited" and grant["quota"] > 0:
                 c.execute("UPDATE registration_grants SET quota=quota-1 WHERE actor=?", (user["name"],))
             elif grant["mode"] != "manage":
