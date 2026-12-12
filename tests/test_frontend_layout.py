@@ -12,12 +12,14 @@ class FrontendLayoutContractTests(unittest.TestCase):
         html = (ASSETS / folder / "index.html").read_text(encoding="utf-8")
         script = (ASSETS / folder / script_name).read_text(encoding="utf-8")
         ids = set(re.findall(r'\bid="([A-Za-z][\w-]*)"', html))
+        if folder == "panel":
+            script += (ASSETS / folder / "invites.js").read_text(encoding="utf-8")
         used = set(re.findall(r'\bel\("([A-Za-z][\w-]*)"\)', script))
         self.assertEqual(used - ids, set(), f"{folder} has JavaScript references to missing DOM ids")
         for path in re.findall(r'\b(?:src|href)="([^"#]+)"', html):
             if "://" in path or path.startswith("data:") or path in {"./", "/"}:
                 continue
-            target = (ASSETS / ("desktop_ui" if path == "i18n.js" else folder) / path.split("?", 1)[0]).resolve()
+            target = (ASSETS / ("desktop_ui" if path in {"i18n.js", "signup.js", "signup.css"} else folder) / path.split("?", 1)[0]).resolve()
             self.assertTrue(target.is_file(), f"Missing local asset: {target}")
             self.assertTrue(target.is_relative_to(ASSETS.resolve()))
         return html

@@ -7,7 +7,9 @@
   <meta name="theme-color" content="#0b0e16">
   <title>Aetherloom · 游戏大厅</title>
   <link rel="stylesheet" href="desktop.css">
+  <link rel="stylesheet" href="signup.css">
   <script src="i18n.js" defer></script>
+  <script src="signup.js" defer></script>
   <script src="desktop.js" defer></script>
 </head>
 <body>
@@ -319,7 +321,7 @@
       <label>密码<input name="password" type="password" required autocomplete="current-password"></label>
       <label class="check-label"><input type="checkbox" name="remember"> 记住登录</label>
       <div id="login-error" class="login-error" role="alert" hidden><strong id="login-error-title"></strong><p id="login-error-reason" hidden></p><p id="login-error-expiry" hidden></p></div>
-      <div class="form-actions"><button id="login-cancel" type="button">取消</button><button class="primary">登录</button></div>
+      <div class="form-actions"><button type="button" id="signup-open" class="signup-link">注册软件账号</button><button id="login-cancel" type="button">取消</button><button class="primary">登录</button></div>
     </form>
   </dialog>
   <div id="toast" role="status" hidden></div>

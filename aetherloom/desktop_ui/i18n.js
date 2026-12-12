@@ -636,6 +636,61 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 保存账号设置|Save account settings|アカウント設定を保存
 服务器账号状态已变更，Aetherloom 已将你退出登录。|Your server account status changed, and Aetherloom has signed you out.|サーバーのアカウント状態が変更されたため、Aetherloom からログアウトしました。
 知道了|OK|閉じる
+注册软件账号|Create an Aetherloom account|アカウントを登録
+注册账号|Create account|アカウントを作成
+注册成功，请登录|Account created. Sign in to continue.|登録が完了しました。ログインしてください。
+确认密码|Confirm password|パスワード確認
+请再次输入密码|Re-enter your password|パスワードを再入力
+两次密码输入不一致|Passwords do not match.|パスワードが一致しません。
+账号名称已存在|This username is taken.|このユーザー名は使用済みです。
+选择头像|Choose an avatar|アバターを選択
+授权码|Invitation code|招待コード
+注册授权码|Registration codes|登録用招待コード
+10 位字母和数字，区分大小写|10 letters and digits, case-sensitive|大文字と小文字を区別する英数字10文字
+请输入 10 位授权码|Enter a 10-character invitation code.|10文字の招待コードを入力してください。
+授权码无效、已过期或次数已用尽|This code is invalid, expired or fully used.|このコードは無効、期限切れ、または使用済みです。
+注册尝试过多，请一分钟后重试|Too many attempts. Try again in one minute.|登録試行が多すぎます。1分後に再試行してください。
+授权码权限|Invitation permissions|招待コードの権限
+可用次数|Allowed uses|使用可能回数
+剩余次数|Uses left|残り回数
+有效期|Validity|有効期間
+永久有效|No expiry|無期限
+备注|Note|メモ
+选填|Optional|任意
+时|h|時間
+分|min|分
+生成授权码|Generate code|コードを発行
+创建后不可修改。需要调整时，请删除后重新生成。|Codes are fixed once issued. Delete and reissue to make changes.|発行後は変更できません。変更する場合は削除して再発行してください。
+活动中的授权码|Active codes|有効な招待コード
+有效期须在 1 分钟至 36500 天之间|Choose 1 minute to 36,500 days.|1分から36500日の間で設定してください。
+授权码已生成|Invitation code generated.|招待コードを発行しました。
+删除授权码？|Delete this code?|このコードを削除しますか？
+删除后立即失效，已注册的账号仍可使用。|The code will immediately expire. Existing accounts remain active.|コードは直ちに無効になります。登録済みのアカウントは引き続き使用できます。
+确认删除|Confirm deletion|削除を確定
+复制授权码|Copy invitation code|招待コードをコピー
+复制失败，请手动复制|Copy failed. Select and copy the code manually.|コピーできませんでした。手動でコピーしてください。
+剩余创建次数|Codes left to create|残り発行回数
+其他授权码已隐藏|Other codes are hidden|他のコードは非表示です
+暂无活动授权码|No active codes|有効な招待コードはありません
+全部可见|View all|すべて表示
+部分可见|View selected|一部を表示
+可见|View|閲覧
+可操作|Manage|操作
+管理全部|Manage all|すべて管理
+限次创建|Limited creation|発行回数制限
+全选|Select all|すべて選択
+全不选|Clear all|すべて解除
+隐藏授权码入口。|Hide invitation tools.|招待コードの機能を非表示にします。
+仅显示已勾选的授权码。新创建的码默认不可见。|Only selected codes are visible. Future codes are hidden by default.|選択したコードのみ表示します。新しいコードは既定で非表示です。
+可查看并复制所有当前和未来的授权码。|View and copy all existing and future codes.|現在および今後のすべてのコードを表示・コピーできます。
+每生成一个码消耗一次额度，仅可管理自己创建的码。|Each new code counts once. Only your own codes can be managed.|発行ごとに枠を1回消費します。自分が発行したコードのみ管理できます。
+可创建、查看和删除所有授权码。|Create, view and delete all codes.|すべてのコードを発行、表示、削除できます。
+保存权限|Save permissions|権限を保存
+仅 Root 可分配授权码权限|Only Root can grant invitation permissions.|招待コードの権限を付与できるのは Root のみです。
+没有创建授权码的权限|You cannot issue more codes.|コードを発行する権限がありません。
+授权码权限配置无效|Invalid permission settings.|招待コードの権限設定が無効です。
+授权码已失效，请刷新后重试|A selected code has expired. Refresh and retry.|選択されたコードが失効しました。更新後に再試行してください。
+由【{name}】授权|Invited by {name}|【{name}】による招待
 登录记录从 1.2.1 开始统计。|Login activity is recorded from version 1.2.1.|ログイン履歴はバージョン 1.2.1 から記録されます。
 在线状态|Online status|オンライン状態
 登录次数|Logins|ログイン回数

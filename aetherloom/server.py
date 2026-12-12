@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from .store import Authority, Conflict
 from .management import (
     ACCOUNT_ENABLED, account_directory_level, audit, current_actor, edit_account, install, password_hash,
-    set_directory_level, valid_name,
+    insert_account, valid_name,
 )
 from . import __version__
 from .presence import Presence, SessionPresence
@@ -136,6 +136,15 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         def locale_catalog():
             return FileResponse(static.parent/'desktop_ui'/'i18n.js', media_type='application/javascript')
 
+        @app.get('/signup.js')
+        def signup_script():
+            return FileResponse(static.parent/'desktop_ui'/'signup.js', media_type='application/javascript')
+        @app.get('/signup.css')
+        def signup_styles():
+            return FileResponse(static.parent/'desktop_ui'/'signup.css', media_type='text/css')
+        @app.get('/invites.js')
+        def invite_script():
+            return FileResponse(static/'invites.js', media_type='application/javascript')
         @app.get('/panel.js')
         def panel_js():
             return FileResponse(static/'panel.js', media_type='application/javascript')
@@ -181,6 +190,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         from . import panel_settings
         panel_settings.install(app,store,authenticate,audit)
 
+    from . import registration
+    registration.install(app, store, authenticate, lambda request: request_ip(request, trusted_proxies))
     personal.install(app, store, authenticate, os.environ.get('AETHERLOOM_PANEL') == '1')
 
     def room_role(c, room, user, row=None):
@@ -444,7 +455,11 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/me')
     def get_self(user=Depends(authenticate)):
-        return personal.personal(store,{k:user[k] for k in ("name","role")})
+        profile = personal.personal(store,user)
+        if user.get("panel_session"):
+            with store.connect() as c:
+                profile["invite_access"] = registration.permission(c,user,time.time())["mode"]
+        return profile
 
     @app.get('/api/audit')
     def get_audit(user=Depends(authenticate)):
@@ -836,12 +851,7 @@ def add_user(store,name,password,role,created_by=None,directory_access=None):
                 raise HTTPException(403,"无权创建该角色")
         if role=="root" and c.execute("SELECT 1 FROM accounts WHERE role='root'").fetchone():
             raise ValueError("root已存在")
-        c.execute("INSERT INTO accounts(name,salt,digest,role) VALUES (?,?,?,?)",(name,salt,digest,role))
-        c.execute("INSERT INTO account_activity(name,created_at,created_by) VALUES (?,?,?)",(name,int(time.time()),created_by))
-        if directory_access is not None:
-            set_directory_level(c,name,role,directory_access)
-        if created_by:
-            audit(c,created_by,"create_user",name,{"role":role,"directory_access":directory_access})
+        insert_account(c,name,salt,digest,role,created_by,directory_access)
 
 def main():
     import getpass

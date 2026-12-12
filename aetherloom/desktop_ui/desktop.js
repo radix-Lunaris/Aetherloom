@@ -310,6 +310,7 @@ function drawTask(task){
 }
 function drawLoginError(error){
  const target=el("login-error"),reason=el("login-error-reason"),expiry=el("login-error-expiry");
+ target.classList.remove("signup-success");
  target.hidden=!error;
  if(!error)return;
  const ban=banNotice(error);
@@ -435,6 +436,26 @@ accountMenu.onpointerleave = () => {
 };
 document.addEventListener("pointerdown",event=>{if(!accountMenu.contains(event.target))accountMenu.open=false;});
 document.addEventListener("keydown",event=>{if(event.key==="Escape")accountMenu.open=false;});
+el("signup-open").onclick=()=>{
+ const login=el("login-form");
+ const url=login.elements.url;
+ if(!url.reportValidity())return;
+ window.openSignup({
+  register:async body=>{
+   const result=await window.pywebview.api.invoke("register",{...body,url:url.value});
+   if(result.error)throw new Error(result.error);
+   return result.value;
+  },
+  complete:username=>{
+   login.elements.username.value=username;
+   login.elements.password.value="";
+   el("login-error").hidden=true;
+   login.elements.password.focus();
+   drawLoginError({message:t("注册成功，请登录")});
+   el("login-error").classList.add("signup-success");
+  }
+ });
+};
 el("login-cancel").onclick=()=>el("login").close();
 el("login-form").onsubmit=async e=>{
  e.preventDefault();

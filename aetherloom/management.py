@@ -70,7 +70,13 @@ def backfill_activity(store):
         for event in history:
             name=event["target"]
             if event["action"]=="create_user":
-                created[name]=(int(event["created"]),event["actor"])
+                actor=event["actor"]
+                try:
+                    if json.loads(event["detail"] or "{}").get("invited"):
+                        actor=f"由【{actor}】授权"
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                created[name]=(int(event["created"]),actor)
             elif event["action"]=="delete_user":
                 created.pop(name,None)
             else:
@@ -116,6 +122,18 @@ def password_hash(password, *, root=False):
         raise ValueError(f'密码应为6至{limit}位')
     salt=secrets.token_bytes(16)
     return salt.hex(),hashlib.pbkdf2_hmac('sha256',password.encode(),salt,200000).hex()
+
+
+def insert_account(c, name, salt, digest, role, created_by, directory_access, *, invited=False):
+    if c.execute("SELECT 1 FROM accounts WHERE LOWER(name)=LOWER(?)", (name,)).fetchone():
+        raise HTTPException(409,"账号名称已存在")
+    c.execute("INSERT INTO accounts(name,salt,digest,role) VALUES (?,?,?,?)",(name,salt,digest,role))
+    source = f"由【{created_by}】授权" if invited else created_by
+    c.execute("INSERT INTO account_activity(name,created_at,created_by) VALUES (?,?,?)",(name,int(time.time()),source))
+    if directory_access is not None:
+        set_directory_level(c,name,role,directory_access)
+    if created_by:
+        audit(c,created_by,"create_user",name,{"role":role,"directory_access":directory_access,"invited":invited})
 
 
 def password_matches(password, account):
@@ -232,7 +250,10 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
                 raise HTTPException(409, '请先转移或删除该账号拥有的共享房间，避免存档失去所有者')
             if c.execute('SELECT 1 FROM rooms WHERE host=? AND expires>?', (target,time.time())).fetchone():
                 raise HTTPException(409, '该账号正在托管，请先保存并结束会话')
-            for table, column in (('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
+            from .registration import remove_code
+            for code in c.execute("SELECT id FROM registration_codes WHERE creator=?", (target,)).fetchall():
+                remove_code(c, code["id"])
+            for table, column in (('registration_grants','actor'),('registration_visible','actor'),('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?', (target,))
             audit(c,actor['name'],'delete_user',target)
             return {'ok':True}
@@ -240,7 +261,7 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
         renamed=name!=target
         if renamed:
             valid_name(name)
-            if c.execute('SELECT 1 FROM accounts WHERE name=?',(name,)).fetchone():
+            if c.execute('SELECT 1 FROM accounts WHERE LOWER(name)=LOWER(?) AND name<>?',(name,target)).fetchone():
                 raise HTTPException(409,'账号名称已存在')
         changed_password="password" in body and (privileged or not password_matches(body["password"],row))
         if changed_password:
@@ -260,7 +281,7 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
         if changed_password or body.get('disabled') or (body.get('role')=='player' and row['role']=='admin'):
             c.execute('DELETE FROM sessions WHERE actor=?',(target,))
         if renamed:
-            for table,column in (('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
+            for table,column in (('registration_grants','actor'),('registration_visible','actor'),('registration_codes','creator'),('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
                 c.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(name,target))
         audit(c,actor['name'],'edit_user',target,{'fields':list(body),'new_name':name})
         return {'ok':True,'username':name}

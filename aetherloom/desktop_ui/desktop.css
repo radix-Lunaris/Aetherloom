@@ -842,3 +842,6 @@ body:has(#task-progress:not([hidden])) .main-area { padding-bottom:108px; }
 .ban-details { display: grid; gap: 7px; padding: 12px 14px; border-radius: 12px; background: var(--surface-soft); overflow-wrap: anywhere; }
 .ban-details p:first-child { font-weight: 650; }
 .ban-content form { display: flex; justify-content: flex-end; margin-top: 6px; }
+
+#login-error.signup-success { color:var(--success); background:var(--success-bg); border-color:var(--mint); }
+#login-error.signup-success strong { color:inherit; }

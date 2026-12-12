@@ -190,7 +190,7 @@ class Desktop:
     def invoke(self, action, payload):
         handlers = {
             "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
-            "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout,
+            "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout, "register": self._register,
             "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
             "reserve_online": self._reserve_online, "release_online": self._release_online,
             "stop": self._stop, "bind": self._bind, "select_room": self._select_room, "files": self._files, "file_action": self._file_action, "mod_update": self._mod_update,
@@ -411,6 +411,13 @@ class Desktop:
                 self.ban_notice = ban
                 self.session_notice = "" if ban else "登录已失效，请重新登录 Aetherloom"
                 self._note(ban["message"] if ban else self.session_notice)
+
+    def _register(self, body):
+        url = body["url"].rstrip("/")
+        if not self._server_url(url):
+            raise ValueError("请输入有效的 HTTPS 服务地址")
+        fields = ("username","password","confirmation","avatar","code")
+        return API(url,"")("/api/register", {key:body[key] for key in fields})
 
     def _login(self, body):
         url = body["url"].rstrip("/")

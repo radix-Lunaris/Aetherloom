@@ -4,7 +4,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080a10">
   <link rel="icon" href="mark.png"><title>Aetherloom · 控制中心</title>
-  <link rel="stylesheet" href="panel.css"><script src="i18n.js" defer></script><script src="panel.js" defer></script><script src="particle-block.js" defer></script>
+  <link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="signup.css">
+  <script src="i18n.js" defer></script>
+  <script src="signup.js" defer></script><script src="invites.js" defer></script><script src="panel.js" defer></script><script src="particle-block.js" defer></script>
 </head>
 <body>
   <div class="ambient" aria-hidden="true"><div class="aurora aurora-one"></div><div class="aurora aurora-two"></div><div class="ambient-grid"></div></div>
@@ -13,7 +15,7 @@
     <header class="login-header"><a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a><button id="appearance" type="button" aria-label="切换界面主题"></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select></header>
     <main class="login-main">
       <section class="login-story" aria-label="产品介绍"><span class="live-kicker"><i></i>SELF-HOSTED CONTROL</span><h1>你的世界，<br><span>由你掌握。</span></h1><p>账号、房间与权威存档，都在自己的服务器。<br>清晰的控制，从这一刻开始。</p><div class="login-features"><span>加密连接</span><span>持久世界</span><span>独立身份</span></div><div class="login-art" aria-hidden="true"><canvas class="point-field"></canvas><div class="field-corner"></div></div></section>
-      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><div id="panel-login-error" class="panel-login-error" role="alert" hidden></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.2.2</span><span data-icp></span></footer></section>
+      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><div id="panel-login-error" class="panel-login-error" role="alert" hidden></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><button type="button" class="signup-link" id="signup-open">注册软件账号</button><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.3.0</span><span data-icp></span></footer></section>
     </main>
   </div>
 
@@ -78,11 +80,39 @@
               <div id="create-directory-access" class="field account-directory-field" hidden></div>
               <button id="create-user-submit" class="primary" type="submit" disabled><i class="account-lock" aria-hidden="true"></i><span>创建账号</span></button>
             </form>
+            <section id="invite-tools" hidden>
+              <header class="invite-head">
+                <h3>注册授权码</h3><span class="badge accent" id="invite-state"></span>
+              </header>
+              <form id="invite-form">
+                <fieldset id="invite-fields" disabled>
+                  <label class="field">可用次数<input type="number" min="1" max="999" required value="1" name="uses"></label>
+                  <div class="field invite-duration">
+                    <span>有效期</span>
+                    <label class="invite-forever"><input type="checkbox" name="forever">永久有效</label>
+                    <div class="invite-time">
+                      <label><input type="number" name="days" value="7" min="0" max="36500">天</label>
+                      <label><input type="number" name="hours" value="0" min="0" max="23">时</label>
+                      <label><input type="number" name="minutes" value="0" min="0" max="59">分</label>
+                    </div>
+                  </div>
+                  <label class="field">备注<input name="note" maxlength="240" placeholder="选填"></label>
+                  <div id="invite-scope"></div>
+                  <button class="primary" id="invite-submit" type="submit">生成授权码</button>
+                </fieldset>
+              </form>
+              <p class="muted" id="invite-rule">创建后不可修改。需要调整时，请删除后重新生成。</p>
+              <div class="invite-head"><h3>活动中的授权码</h3><span id="invite-count" class="badge"></span></div>
+              <div class="table-wrap"><table class="invite-table">
+                <thead><tr><th>授权码</th><th>剩余次数</th><th>有效期</th><th>备注</th><th>创建者</th><th>账号面板可见范围</th><th id="invite-danger">Danger Zone</th></tr></thead>
+                <tbody id="invite-rows"></tbody>
+              </table></div>
+            </section>
           </section>
         </div>
       </section>
     </main>
-    <footer class="workspace-footer"><span>AETHERLOOM / 1.2.2</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.3.0</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>
   <div id="message" class="toast" role="status" aria-live="polite" hidden></div>
 </body></html>

@@ -88,7 +88,9 @@ function rows(id,data,keys){
   td.className="account-login-count";td.textContent=new Intl.NumberFormat(document.documentElement.lang).format(value??0);
  }else if(id==="users"&&key==="created_by"){
   td.className="account-creator";
-  if(value)td.append(element("span","account-creator-badge",value));else td.textContent="—";
+  const invitation=/^由【(.+)】授权$/u.exec(value||"");
+  const creator=invitation?t("由【{name}】授权").replace("{name}",()=>invitation[1]):value;
+  if(creator)td.append(element("span","account-creator-badge",creator));else td.textContent="—";
  }else if(key==="role"){const badge=document.createElement("span");badge.className="role-badge"+(value==="player"?" player":"");badge.textContent=value;td.append(badge);}
  else{if(key==="disabled")value=value?t("已停用"):t("正常");if(key==="state")value=({idle:t("空闲"),preparing:t("准备中"),recovery_required:t("Host 已断开 · 待恢复"),ready:t("已就绪"),uploading:t("同步中")})[value]||value;if(key==="host"&&!value)value=t("暂无 Host");td.textContent=String(value??"—");if(key==="id")td.className="cell-id";}
  tr.append(td);}
@@ -333,6 +335,7 @@ function accountDialog(item){
  const error=element("p","dialog-error");error.setAttribute("role","alert");
  const {actions,submit}=accountModalActions(modal,"保存账号设置","primary");
  form.append(identity,access,ban,error,actions);
+ if(role==="root")attachInviteGrant(item,ban);
  form.onsubmit=async event=>{
   event.preventDefault();
   if(submit.disabled||!validNewUsername(name,item.name))return;
@@ -407,8 +410,9 @@ async function refresh(){
  refreshing=true;
  try{
  const staff=role==="root"||role==="admin";
- const [status,rooms,profile]=await Promise.all([api("status"),api("rooms"),staff?null:api("me")]);
- if(profile)applyDirectoryAccess(profile.directory_access);
+ const [status,rooms,profile]=await Promise.all([api("status"),api("rooms"),api("me")]);
+ applyDirectoryAccess(profile.directory_access,false,profile.invite_access);
+ await refreshInvites();
  let users=[];
  if(staff)users=await api("users");
  else if(directoryAccess!=="hidden"){
@@ -454,10 +458,11 @@ async function refresh(){
  }finally{refreshing=false;}
 }
 function showView(name){
- if(name==="accounts"&&directoryAccess==="hidden")name="overview";
+ if(name==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden")name="overview";
  if(name==="preferences")el("appearance-slot").append(el("appearance"));
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
  document.querySelectorAll("[data-view]").forEach(b=>{const active=b.dataset.view===name;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
+ if(name==="accounts")refreshInvites().catch(e=>message(e.message,true));
  if(name==="settings")loadSettings().catch(e=>message(e.message,true));
  el("breadcrumb").textContent=({overview:t("服务器概况"),instances:t("共享房间"),streams:t("会话流"),preferences:t("设置"),settings:t("面板设置"),accounts:t("账号管理"),profile:t("用户中心")})[name];
 }
@@ -542,16 +547,26 @@ async function enter(result,view){
  const [access,profile]=await Promise.all([api("panel/access"),api("me")]);
  role=profile.role;panelAccess=access.access;
  document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view==="settings")b.hidden=!panelAccess;});
- applyDirectoryAccess(role==="player"?profile.directory_access:"detailed",true);
+ applyDirectoryAccess(role==="player"?profile.directory_access:"detailed",true,profile.invite_access);
  configureAccountCreation();
  renderProfile(profile);el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
  el("workspace").hidden=false;el("login-section").hidden=true;
- showView(view==="accounts"&&directoryAccess==="hidden"?"overview":view);
+ showView(view==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden"?"overview":view);
  await refresh();
  const expires=result.expires_at||Date.now()+result.expires_in*1000;
  localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
  clearTimeout(expireTimer);expireTimer=setTimeout(()=>{forgetSession();location.reload();},Math.max(0,expires-Date.now()));
 }
+el("signup-open").onclick=()=>window.openSignup({
+ register:body=>api("register",body),
+ complete:username=>{
+  el("username").value=username;
+  el("password").value="";
+  el("panel-login-error").hidden=true;
+  el("password").focus();
+  message(t("注册成功，请登录"));
+ }
+});
 el("login").onsubmit=async e=>{
  e.preventDefault();
  const button=e.target.querySelector('[type="submit"]'),notice=el("panel-login-error");
@@ -659,12 +674,17 @@ searchInput.addEventListener("keydown",event=>{
  });
 });
 document.addEventListener("pointerdown",event=>{if(!el("account-search-box").contains(event.target))hideAccountSearch();});
-function applyDirectoryAccess(level,force=false){
+function applyDirectoryAccess(level,force=false,inviteMode=inviteAccess){
  const next=directoryLevels.includes(level)?level:"hidden";
- if(!force&&next===directoryAccess)return;
+ if(!force&&next===directoryAccess&&inviteMode===inviteAccess)return;
+ setInviteAccess(inviteMode);
  directoryAccess=next;
  const visible=next!=="hidden",detailed=next==="detailed";
- document.querySelector('[data-view="accounts"]').hidden=!visible;
+ document.querySelectorAll('[data-view="accounts"]').forEach(item=>item.hidden=!visible&&inviteAccess==="hidden");
+ const invitesOnly=!visible&&inviteAccess!=="hidden";
+ el("accounts-grid").classList.toggle("invites-only",invitesOnly);
+ el("accounts-title").textContent=t(invitesOnly?"注册授权码":"账号管理");
+ el("accounts-title").nextElementSibling.hidden=invitesOnly;
  el("account-directory").hidden=el("account-count").hidden=!visible;
  el("account-activity-hint").hidden=!detailed;
  el("account-action-heading").hidden=!visible;
@@ -675,7 +695,7 @@ function applyDirectoryAccess(level,force=false){
  accountSearchRows=[];accountSearchSignature="";accountSearchHighlight="";
  clearTimeout(accountHighlightTimer);
  el("account-search").value="";hideAccountSearch();
- if(!visible&&!el("view-accounts").hidden)showView("overview");
+ if(!visible&&inviteAccess==="hidden"&&!el("view-accounts").hidden)showView("overview");
 }
 function configureAccountCreation(){
  const canCreate=role==="root"||role==="admin";
