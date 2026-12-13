@@ -127,9 +127,10 @@ function rows(id,data,keys){
  if(id==="streams" && item.can_manage && item.channel==="data" && !item.closed){
  button(t("断开此流"),()=>confirmAction(t("断开 ")+item.player+t(" 的这条连接？"),()=>api("rooms/"+item.room+"/streams/"+item.epoch+"/"+item.id,undefined,"DELETE")));
  }
+ if(id==='rooms'&&item.membership_role)button(Loom.tr('世界动态|Activity|アクティビティ'),()=>Loom.detail(item));
  if(id==='rooms'&&item.can_manage){
  button(t('管理'),()=>roomDialog(item));button(t('成员'),()=>membersDialog(item));
- button(t('恢复'),()=>recoveryDialog(item));button(t('连接状态'),()=>connectionsDialog(item));
+ button(t('恢复'),()=>Loom.detail(item,'history'));button(t('连接状态'),()=>connectionsDialog(item));
  button(t('删除'),()=>confirmAction(t('删除共享房间 ')+item.name+t('？客户端将无法再使用该房间。存档历史保留在服务端用于恢复。'),()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')));
  }
  tr.append(actions);
@@ -552,7 +553,7 @@ async function enter(result,view){
  token=result.token;
  const [access,profile]=await Promise.all([api("panel/access"),api("me")]);
  if(signingOut||token!==result.token)return;
- role=profile.role;panelAccess=access.access;
+ role=profile.role;panelAccess=access.access;Loom.panelGate();
  document.querySelectorAll("[data-view]").forEach(b=>{if(b.dataset.view==="settings")b.hidden=!panelAccess;});
  applyDirectoryAccess(role==="player"?profile.directory_access:"detailed",true,profile.invite_access);
  configureAccountCreation();

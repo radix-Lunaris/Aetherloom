@@ -32,7 +32,7 @@ class API:
         self.on_unauthorized=None
 
     def __call__(self,path,body=None,method=None,headers=None,raw=False,timeout=60):
-        h={'Authorization':'Bearer '+self.token,**(headers or {})}
+        h={'X-Aetherloom-Version':__import__('aetherloom').__version__,'Authorization':'Bearer '+self.token,**(headers or {})}
         if isinstance(body,bytes):data=body
         elif body is not None:data=json.dumps(body).encode();h['Content-Type']='application/json'
         else:data=None
@@ -120,10 +120,11 @@ class CloudWorld:
             report.finish('恢复候选上传完成' if recovery else '权威存档提交成功')
             return version
 
-    def download(self,room,world):
+    def download(self,room,world,version=None):
         report=TransferProgress('download',self.on_progress)
         report.emit('metadata',message='正在获取权威版本清单')
-        result=self.api('/api/rooms/'+room+'/head')
+        base='/api/rooms/'+room+('/versions/'+version if version else '')
+        result=self.api(base+'/head')
         if result['version'] is None:raise ValueError('此房间尚未发布共同存档，请由所有者先发布')
         self.cache._validate(result['manifest'],check_blobs=False)
         sizes={p[2]:p[1] for e in result['manifest'].values() for p in e['pieces']}
@@ -157,7 +158,7 @@ class CloudWorld:
         transfer_total=sum(sizes[h] for h in missing);received=0
         report.emit('transfer',0,transfer_total,20,70,message='增量下载',workers=self.workers if transfer_total else None)
         def download_block(h):
-            data=self.api('/api/rooms/'+room+'/blobs/'+h,raw=True)
+            data=self.api(base+'/blobs/'+h,raw=True)
             if len(data)!=sizes[h] or hashlib.sha256(data).hexdigest()!=h:raise ValueError('云端数据块校验失败')
             self.cache.put_blob(data)
             return len(data)

@@ -63,6 +63,10 @@ class Lease(BaseModel):
     token: str
     epoch: int
 
+class Ready(Lease):
+    presets: dict | None = None
+    revision: int = 0
+
 class Commit(Lease):
     parent: str | None = None
     manifest: dict
@@ -142,6 +146,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         @app.get('/signup.css')
         def signup_styles():
             return FileResponse(static.parent/'desktop_ui'/'signup.css', media_type='text/css')
+        @app.get('/continuum.js')
+        def continuum_script():
+            return FileResponse(static.parent/'desktop_ui'/'continuum.js',media_type='application/javascript')
+        @app.get('/continuum.css')
+        def continuum_style():
+            return FileResponse(static.parent/'desktop_ui'/'continuum.css',media_type='text/css')
         @app.get('/invites.js')
         def invite_script():
             return FileResponse(static/'invites.js', media_type='application/javascript')
@@ -244,6 +254,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 return {"name":notice["actor"], "drain_until":grant["until_at"],
                         "ban":ban_detail(notice)}
 
+    from . import continuum, timeline
+    continuum.install(app,store,authenticate,participant,room_role)
     from .relay import Relay
     relay=Relay(store,authenticate,participant)
     app.state.relay=relay
@@ -257,6 +269,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.websocket('/api/relay')
     async def relay_socket(ws:WebSocket):
+        error=await asyncio.to_thread(continuum.mismatch,store,ws.headers.get("X-Aetherloom-Version",""))
+        if error:
+            await ws.close(code=1008,reason="VERSION_MISMATCH")
+            return
         await relay.websocket(ws)
 
     @app.post('/api/rooms/{room}/connections')
@@ -268,7 +284,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return relay.pending(room,user['name'])
 
     @app.post('/api/rooms/{room}/ready')
-    def ready(room:str,body:Lease,authorization:str=Header(default=""),user=Depends(participant)):
+    def ready(room:str,body:Ready,authorization:str=Header(default=""),user=Depends(participant)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             store._lease(c,room,user['name'],body.token,body.epoch)
@@ -278,6 +294,12 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                 if notice:
                     raise HTTPException(401,ban_detail(notice))
                 raise Conflict("Host正在结束，不能公布房间")
+            current=continuum.rules(c,room)
+            if body.presets is not None and not current['revision']:
+                continuum.set_rules(c,room,user['name'],body.presets,0)
+            elif current['revision'] and body.presets is None:
+                raise Conflict('当前客户端版本不支持房间预设，请更新')
+            timeline.visit(c,room,body.epoch,user['name'],'host',time.time())
             c.execute("UPDATE rooms SET state='ready' WHERE id=?",(room,))
         return {'ok':True}
 
@@ -456,6 +478,13 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     @app.get('/api/me')
     def get_self(user=Depends(authenticate)):
         profile = personal.personal(store,user)
+        with store.connect() as c:
+            p=c.execute('SELECT uid,lab FROM player_keys WHERE actor=?',(user['name'],)).fetchone()
+            if not p:
+                c.execute('BEGIN IMMEDIATE')
+                profile.update(continuum.profile(c,user['name']))
+            else:
+                profile.update(uid=p['uid'],lab=bool(p['lab']))
         if user.get("panel_session"):
             with store.connect() as c:
                 profile["invite_access"] = registration.permission(c,user,time.time())["mode"]
@@ -480,7 +509,26 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         with store.connect() as c:
             rows=c.execute("SELECT r.id,r.owner,r.epoch,r.head,r.host,r.expires,r.state,COALESCE(s.name,r.id) AS name,s.environment,s.world,s.mode FROM rooms r LEFT JOIN room_settings s ON s.room=r.id").fetchall()
             roles={row['id']:room_role(c,row['id'],user,row) for row in rows}
+            held={row[0] for row in c.execute('SELECT room FROM launch_reservations WHERE expires>?',(time.time(),)).fetchall()}
+            saved={row[0]:row[1] for row in c.execute("SELECT r.id,e.stamp FROM rooms r JOIN editions e ON e.vid=r.head").fetchall()}
+            sizes={}
+            for saved_row in c.execute("""SELECT r.id,x.detail FROM rooms r JOIN editions e ON r.head=e.vid
+                JOIN room_events x ON x.room=r.id AND x.stamp=e.stamp AND x.kind=e.kind""").fetchall():
+                key,detail=saved_row[0],saved_row[1]
+                data=json.loads(detail)
+                if "size" in data:sizes[key]=data["size"]
+            unread={}
+            reader=c.execute("SELECT uid FROM player_keys WHERE actor=? AND lab=1",(user['name'],)).fetchone()
+            if reader:
+                unread=dict((item[0],item[1]) for item in c.execute("""SELECT n.room,COUNT(*) FROM notes n JOIN player_keys k ON n.uid=k.uid
+                    LEFT JOIN note_reads t ON t.note=n.id AND t.uid=? WHERE n.uid<>? AND t.note IS NULL GROUP BY n.room""",
+                    (reader[0],reader[0])).fetchall())
+            players={}
+            for v in c.execute("SELECT v.room,v.actor,p.avatar FROM visits v JOIN rooms r ON v.room=r.id AND v.epoch=r.epoch LEFT JOIN personal_profiles p ON v.actor=p.actor WHERE v.ended IS NULL AND v.last_seen>? AND r.expires>?",(time.time()-60,time.time())).fetchall():
+                players.setdefault(v[0],[]).append(dict(name=v[1],avatar=v[2]))
         result=[dict(r) for r in rows]
+        for r in result:
+            r.update(unread=unread.get(r['id'],0) if roles[r['id']] else 0,reserved=r['id'] in held,saved=saved.get(r['id']),size=sizes.get(r['id']),players=players.get(r['id'],[]) if roles[r['id']] else [])
         now=time.time()
         occupied = relay.occupied_rooms(now)
         for room in result:
@@ -612,6 +660,9 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             if room_role(c,room,user,r) not in ('server','owner','admin'):raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('房间正在托管，需先正常保存退出')
             # Immutable versions/blobs remain available to server backup/recovery.
+            c.execute('DELETE FROM note_reads WHERE note IN (SELECT id FROM notes WHERE room=?)',(room,))
+            for name in ('room_rules','visits','notes','retention','read_holds','room_events','editions'):
+                c.execute('DELETE FROM '+name+' WHERE room=?',(room,))
             for table,column in (('members','room'),('managers','room'),('room_settings','room'),('launch_reservations','room'),('rooms','id')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?',(room,))
             audit(c,user['name'],'delete_room',room,{'head':r['head'],'state':r['state'],'epoch':r['epoch']})
@@ -687,6 +738,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.post("/api/rooms/{room}/launch-reservation")
     def reserve_launch(room:str,user=Depends(participant)):
+        with store.connect() as c:
+            r=c.execute('SELECT state,host,epoch,expires FROM rooms WHERE id=?',(room,)).fetchone()
+            if r and r['state']=='preparing' and r['host'] and r['host']!=user['name'] and r['expires']>time.time():
+                return dict(wait=True,host=r['host'],epoch=r['epoch'])
         try:
             return store.reserve_launch(room,user["name"])
         except KeyError:
@@ -698,8 +753,10 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {"ok":True}
 
     @app.post("/api/rooms/{room}/claim")
-    def claim(room:str,body:Claim,authorization:str=Header(default=""),user=Depends(participant)):
+    def claim(room:str,body:Claim,x_application:str=Header(default="",alias="X-Aetherloom-Version"),authorization:str=Header(default=""),user=Depends(participant)):
         def authorize(connection):
+            if x_application!=__version__ and continuum.rules(connection,room)['revision']:
+                raise Conflict("当前客户端版本不支持房间统一预设，请更新")
             hashed=hashlib.sha256(authorization.removeprefix("Bearer ").encode()).hexdigest()
             now=time.time()
             if not connection.execute("SELECT 1 FROM sessions WHERE token=? AND actor=? AND expires>?",
@@ -731,6 +788,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             store._lease(c,room,user['name'],body.token,body.epoch)
+            timeline.finish(c,room,body.epoch,time.time())
             c.execute("UPDATE rooms SET state='uploading' WHERE id=?",(room,))
         return {'ok':True}
 
@@ -764,17 +822,18 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.get('/api/rooms/{room}/recoveries')
     def recoveries(room:str,user=Depends(authenticate)):
-        manager(room,user)
         with store.connect() as c:
+            continuum.require_save(c,room,user)
             return [dict(r) for r in c.execute('SELECT id,parent,actor FROM versions WHERE room=? AND candidate=1',(room,)).fetchall()]
 
     @app.post('/api/rooms/{room}/recoveries/{candidate}/approve')
     def approve_recovery(room:str,candidate:str,body:dict,user=Depends(authenticate)):
         manager(room,user)
         with store.connect() as c:
+            continuum.require_save(c,room,user)
             source=c.execute('SELECT candidate FROM versions WHERE id=? AND room=?',(candidate,room)).fetchone()
             if not source or source['candidate']!=1:raise HTTPException(404,'候选不存在')
-        version=store.restore(room,user['name'],candidate,body.get('expected_head'),root=user['role']=='root')
+        version=store.restore(room,user['name'],candidate,body.get('expected_head'),root=user['role']=='root',protected=True)
         with store.connect() as c:audit(c,user['name'],'approve_recovery',room,{'candidate':candidate,'version':version})
         return {'version':version}
 

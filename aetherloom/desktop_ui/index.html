@@ -7,10 +7,10 @@
   <meta name="theme-color" content="#0b0e16">
   <title>Aetherloom · 游戏大厅</title>
   <link rel="stylesheet" href="desktop.css">
-  <link rel="stylesheet" href="signup.css">
+  <link rel="stylesheet" href="signup.css"><link rel="stylesheet" href="continuum.css">
   <script src="i18n.js" defer></script>
   <script src="signup.js" defer></script>
-  <script src="desktop.js" defer></script>
+  <script src="continuum.js" defer></script><script src="desktop.js" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -100,7 +100,7 @@
           <div class="launch">
             <div class="launch-heading">
               <div><span class="section-kicker">LAUNCH CONTROL</span><h2>准备下一次冒险</h2></div>
-              <div class="run-status"><span class="status-light" aria-hidden="true"></span><output id="status" aria-live="polite">准备就绪</output></div>
+              <div id="cx-role"></div><div class="run-status"><span class="status-light" aria-hidden="true"></span><output id="status" aria-live="polite">准备就绪</output></div>
             </div>
 
 
@@ -252,11 +252,11 @@
         </form>
 
         <form id="host-form" class="host-form">
-          <div class="section-heading"><div><span class="section-number">HOST</span><h2>Host 预设</h2><p>作为主机启动共享世界时使用的游戏与局域网服务器设置。</p></div></div>
+          <div class="section-heading"><div><span class="section-number">HOST</span><h2>Host 预设</h2><p>房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。</p></div></div>
           <div class="form-grid three">
             <label>游戏模式<select name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
             <label class="check-label"><input type="checkbox" name="pvp"> 允许 PVP</label>
-            <label class="check-label"><input type="checkbox" name="commands"> 允许作弊</label>
+            <label class="check-label"><input type="checkbox" name="commands"> 允许作弊</label><label class="check-label"><input type="checkbox" name="official_auth"> 正版验证</label>
           </div>
           <details class="advanced-settings">
             <summary>局域网服务器设置</summary>
@@ -274,14 +274,15 @@
           </details>
           <div class="form-actions"><button class="primary">保存 Host 预设</button></div>
         </form>
+        <section id="cx-more"></section>
       </section>
     </main>
   </div>
 
-  <section id="task-progress" hidden aria-label="任务进度">
+  <section id="task-progress" role="button" tabindex="0" hidden aria-label="任务进度">
     <div class="task-progress-header"><strong id="task-status"></strong><output id="task-percent"></output></div>
     <p id="task-detail" hidden></p>
-    <progress id="progress" max="100" aria-label="启动或同步进度"></progress>
+    <div id="cx-wait" hidden></div><div class="cx-track"><div id="cx-meter" hidden></div></div><progress id="progress" max="100" aria-label="启动或同步进度"></progress>
   </section>
   <dialog id="online-confirm" aria-labelledby="online-confirm-title" aria-describedby="online-confirm-world online-confirm-note">
     <h2 id="online-confirm-title">确认在线启动当前世界？</h2>

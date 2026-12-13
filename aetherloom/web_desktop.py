@@ -26,6 +26,8 @@ NAT_INTERVAL = 5 * 60
 TASK_NOTICE_SECONDS = 5
 
 
+from . import continuum_desktop as cx
+
 class Desktop:
     def __init__(self, directory=None):
         self.settings = Settings(directory)
@@ -37,6 +39,12 @@ class Desktop:
         self.skin_accounts = GameAccounts(self.directory)
         self.pending_skin = None
         self.window = None
+        self.tray=self.popup=None
+        self.quitting=False
+        self.failure={}
+        self.task_start=0
+        self.steps=[]
+        self.missing_role=None
         self.lock = threading.RLock()
         self.job = None
         self.session = None
@@ -101,9 +109,16 @@ class Desktop:
 
     def _notify(self, kind, value):
         with self.lock:
+            if kind in ("session","progress","process","status"):
+                key=value.get('phase') if kind=='session' else value.get('stage') if kind=='progress' else kind
+                title=value.get('message') if isinstance(value,dict) else str(value) if kind=='status' else ('Minecraft · PID '+str(value.pid) if value else '')
+                if title:
+                    if not self.steps or self.steps[-1]['key']!=key:
+                        self.steps=(self.steps+[dict(key=key,text=safe(title),at=round(time.monotonic()-self.task_start))])[-26:]
+                    else:self.steps[-1]['text']=safe(title)
             if kind == "process":
                 self.process = value
-                self.game_log = getattr(value, "aetherloom_log_path", None)
+                if value:self.game_log = getattr(value, "aetherloom_log_path", None)
                 if value is not None:
                     self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
                     self._note(f"游戏进程 {value.pid} 已启动")
@@ -115,6 +130,15 @@ class Desktop:
                         self.progress = {}
                     self.task_message = value.get("message", "")
                 self.phase = value
+                if value.get("phase") in ("ready","active") and self.session and self.user and not getattr(self.session,"role_saved",False):
+                    self.session.role_saved=True
+                    room=value['room']
+                    identity=self.session.binding['uuid']
+                    self.data.setdefault('room_roles',{})[self._identity_key(room)]=identity
+                    for binding in (self.data.get('room_bindings',{}).get(room),self.data.get('instance_bindings',{}).get(self._profile_key(),{}).get(room)):
+                        if binding:
+                            binding.update(save_uuid=identity,uuid=identity,name=self.session.binding['name'])
+                    self._save()
             elif kind == "progress":
                 self.progress = value
             elif kind == "network":
@@ -138,6 +162,8 @@ class Desktop:
         progress = self.progress
         return {
             "active": active,
+            "steps":list(self.steps),"elapsed":round(time.monotonic()-self.task_start) if self.job else 0,
+            "phase":phase,"failure":self.failure,
             "message": progress.get("message") or self.task_message or self.message,
             "progress": progress,
             "pid": self.process.pid if self.process and not progress else None,
@@ -168,9 +194,11 @@ class Desktop:
     def snapshot(self):
         with self.lock:
             if self.process and self.process.poll() is not None:
+                if not self.session and self.process.returncode and not self.failure:
+                    self.failure=cx.diagnose(self,'Minecraft · '+str(self.process.returncode))
                 self._note(f"游戏进程已退出 ({self.process.returncode})")
                 self.process = None
-            return dict(versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
+            return dict(close_mode=self.data.get("close_mode"),tray=bool(self.tray),missing_role=self.missing_role,versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
                         version=self.data.get("version",""), roles=self.data["desktop_roles"], faces=self.faces,
                         instance_icons={v["id"]:self.data.get("local_profiles",{}).get(self.data.get("root","")+"|"+v["id"],{}).get("icon")
                                         for v in self.versions},
@@ -189,6 +217,7 @@ class Desktop:
 
     def invoke(self, action, payload):
         handlers = {
+            "continuum":lambda body:cx.operation(self,body),
             "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
             "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout, "register": self._register,
             "refresh": self._refresh, "center": self._center, "offline": self._offline, "online": self._online,
@@ -213,6 +242,10 @@ class Desktop:
         with self.lock:
             self._idle()
             self.job = object()
+            self.steps=[]
+            self.failure={}
+            self.task_start=time.monotonic()
+            self.game_log=None
             self.progress = {}
             self.phase = {}
             self.task_until = 0
@@ -227,6 +260,7 @@ class Desktop:
             except Exception as error:
                 with self.lock:
                     self._note(str(error))
+                    if not on_failure and not self.ban_notice:self.failure=cx.diagnose(self,error)
                     if on_failure:
                         on_failure(error)
                     self.task_message = self.message
@@ -304,6 +338,7 @@ class Desktop:
             roles = self.data["desktop_roles"]
             key = body.get("id")
             mode = body.get("mode")
+            self.missing_role=None
             if mode == "delete":
                 roles.pop(key)
                 if self.data["desktop_role"] == key:
@@ -390,6 +425,9 @@ class Desktop:
         self.login_error = None
 
     def _clear_login(self):
+        if self.popup:
+            self.popup.destroy()
+            self.popup=None
         self.api = self.user = None
         self.rooms = []
         self.presence_room = self.presence_count = None
@@ -616,6 +654,17 @@ class Desktop:
                 return value
         raise ValueError("请刷新并选择共享房间")
 
+    def _identity_key(self,room):
+        user=self.user or {}
+        return self.data.get("url","")+"|"+(user.get("uid") or user.get("name",""))+"|"+room
+
+    def _recall(self,room):
+        self.missing_role=None
+        selected=self.data.get('room_roles',{}).get(self._identity_key(room))
+        if selected:
+            if selected in self.data['desktop_roles']:self.data['desktop_role']=selected
+            else:self.missing_role=room
+
     def _restore_instance_room(self):
         if not self.api:
             return
@@ -629,6 +678,7 @@ class Desktop:
         if room:
             try:
                 self._bind_room(room)
+                self._recall(room["id"])
             except ValueError:
                 pass
 
@@ -668,6 +718,7 @@ class Desktop:
         with self.lock:
             self._idle()
             self._bind_room(self._room(body["room"]))
+            self._recall(body["room"])
             self._save()
 
     def _reserve_online(self, body):
@@ -718,6 +769,12 @@ class Desktop:
             old_identity = game_uuid(bound["name"],bound.get("save_uuid") or bound.get("uuid")) if bound.get("name") else binding["uuid"]
             if old_identity != binding["uuid"] and not body.get("identity_confirmed"):
                 raise ValueError("房间记录的旧 UUID 与当前角色不同。请核对角色，或从房间确认身份变更")
+        if body.get('expected_epoch'):
+            binding['expected_epoch']=int(body['expected_epoch'])
+            binding['join_only']=True
+        if body.get('inspection') and body.get('preview'):
+            if not re.fullmatch('[0-9a-f]{32}',body['preview']):raise ValueError("版本无效")
+            binding['preview']=body['preview']
         session_type = OfflineInspection if body.get("inspection") else SharedSession
         def run():
             session = session_type(api.url,api.token,self.directory/"cache",room["id"],binding,
@@ -739,6 +796,8 @@ class Desktop:
                     except (OSError, ValueError):
                         self._note("未能立即释放启动租约，服务器将自动释放")
         self._work(run)
+        if not body.get("inspection") and (self.user or {}).get('lab'):
+            threading.Thread(target=cx.unread,args=(self,api,room["id"]),daemon=True).start()
         return {"started": True}
 
     def _stop(self, _body):
@@ -1076,14 +1135,29 @@ def main():
     window.expose(controller.snapshot, controller.invoke)
     controller.window = window
     def closing():
+        if controller.quitting:return True
+        mode=controller.data.get('close_mode')
+        if controller.tray is not None and mode=='tray':
+            window.hide()
+            return False
+        if not mode and controller.tray is not None:
+            window.evaluate_js("window.Loom.closeChoice()")
+            return False
         if controller.job:
             controller._note("请先保存并结束共享任务")
+            window.evaluate_js("window.Loom.showTasks()")
             return False
+        controller.quitting=True
+        if controller.popup:controller.popup.destroy()
+        return True
     window.events.closing += closing
     smoke = "--smoke-test" in sys.argv
     result = []
     def start():
         if not smoke:
+            try:
+                if window.events.loaded.wait(15):cx.tray(controller)
+            except Exception as exc:controller._note("系统托盘不可用 "+str(exc))
             controller.start_nat_monitor()
             controller._restore()
             return
@@ -1101,6 +1175,9 @@ def main():
     try:
         webview.start(start,gui="edgechromium",private_mode=True)
     finally:
+        if controller.tray:
+            controller.tray.Visible=False
+            controller.tray.Dispose()
         controller.stop_nat_monitor()
         close()
     if smoke and not result:

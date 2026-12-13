@@ -9,6 +9,7 @@ import uuid
 import os
 from contextlib import contextmanager
 from .launcher import inside
+from . import timeline as tl
 from .database import connect
 
 class Conflict(ValueError):
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS retained_versions(room TEXT PRIMARY KEY, version TEXT
 CREATE TABLE IF NOT EXISTS gc_pending(digest TEXT PRIMARY KEY, first_seen REAL);
 CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, actor TEXT, expires REAL);
 """)
+            tl.install(c)
 
     @contextmanager
     def connect(self):
@@ -92,10 +94,15 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
                 raise Conflict("Previous host lost: explicit recovery confirmation required")
             c.execute("DELETE FROM launch_reservations WHERE room=?", (room,))
             token = secrets.token_urlsafe(32)
+            tl.finish(c,room,r["epoch"],self.clock(),True)
             epoch = r["epoch"] + 1
             c.execute("UPDATE rooms SET token=?,host=?,epoch=?,expires=?,state='preparing' WHERE id=?",
                       (token, actor, epoch, self.clock()+self.ttl, room))
-            return dict(token=token, epoch=epoch, head=r["head"])
+            result=dict(token=token, epoch=epoch, head=r["head"])
+            rule=c.execute("SELECT revision,detail FROM room_rules WHERE room=?",(room,)).fetchone()
+            if rule:
+                result.update(host_presets=json.loads(rule["detail"]),revision=rule["revision"])
+            return result
 
     def _lease(self, c, room, actor, token, epoch):
         r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
@@ -108,6 +115,7 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             c.execute("BEGIN IMMEDIATE")
             self._lease(c,room,actor,token,epoch)
             deadline = self.clock()+self.ttl
+            c.execute("UPDATE visits SET last_seen=? WHERE room=? AND epoch=? AND kind='host' AND ended IS NULL",(int(self.clock()),room,epoch))
             c.execute("UPDATE rooms SET expires=? WHERE id=?", (min(deadline,until) if until else deadline,room))
 
     def put_blob(self, data):
@@ -159,6 +167,8 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
                       (vid,room,parent,json.dumps(manifest),actor))
             c.execute("UPDATE rooms SET head=?,token=NULL,host=NULL,expires=0,state='idle' WHERE id=?",
                       (vid,room))
+            tl.finish(c,room,epoch,self.clock())
+            tl.record(c,room,vid,actor,'commit' if parent else 'publish',self.clock(),manifest)
             return vid
 
     def candidate(self, room, actor, parent, manifest):
@@ -172,9 +182,10 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             vid = uuid.uuid4().hex
             c.execute("INSERT INTO versions VALUES (?,?,?,?,1,?)",
                       (vid,room,parent,json.dumps(manifest),actor))
+            tl.record(c,room,vid,actor,'candidate',self.clock(),manifest)
             return vid
 
-    def restore(self, room, actor, candidate, expected_head, root=False):
+    def restore(self, room, actor, candidate, expected_head, root=False, protected=False):
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
@@ -185,8 +196,14 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
                 raise PermissionError("Instance management permission required")
             if r["token"] and r["expires"] > self.clock():
                 raise Conflict("Stop current session before restoring")
+            now=self.clock()
+            for table in ("launch_reservations","recovery_uploads"):
+                if c.execute(f"SELECT 1 FROM {table} WHERE room=? AND expires>?",(room,now)).fetchone():
+                    raise Conflict("启动确认或恢复上传正在进行")
             if r["head"] != expected_head:
                 raise Conflict("Head changed after review")
+            if protected and not tl.history(c,room,now).get(candidate,{}).get('protected'):
+                raise Conflict("该版本已回收")
             source = c.execute("SELECT * FROM versions WHERE id=? AND room=?", (candidate,room)).fetchone()
             if not source:
                 raise KeyError(candidate)
@@ -200,5 +217,7 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             c.execute("INSERT INTO versions VALUES (?,?,?,?,0,?)",
                       (vid,room,r["head"],source["manifest"],actor))
             c.execute("UPDATE rooms SET head=?,epoch=epoch+1,token=NULL,host=NULL,expires=0,state='idle' WHERE id=?", (vid,room))
+            tl.finish(c,room,r["epoch"],self.clock(),True)
+            tl.record(c,room,vid,actor,'restore',now,json.loads(source['manifest']))
             return vid
 

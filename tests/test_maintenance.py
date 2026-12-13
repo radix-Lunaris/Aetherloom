@@ -12,6 +12,9 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.now=1000
         self.store=Authority(Path(self.tmp.name),clock=lambda:self.now)
         self.room=self.store.create("owner")
+        # These baseline cases exercise the single-head (minimal) policy.
+        with self.store.connect() as c:
+            c.execute("INSERT INTO retention VALUES (?,?)",(self.room,json.dumps(dict(count=1,days=0,mib=0))))
     def publish(self,room,data,parent=None):
         lease=self.store.claim(room,"owner")
         digest=self.store.put_blob(data)

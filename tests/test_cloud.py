@@ -12,7 +12,7 @@ class CloudTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);app=create_app(root/'server')
             for name,role in [('owner','player'),('friend','player'),('globaladmin','admin')]:add_user(app.state.store,name,'123456',role)
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 def api_for(name):
                     token=client.post('/api/login',json={'username':name,'password':'123456'}).json()['token']
                     def api(path,body=None,method=None,headers=None,raw=False):

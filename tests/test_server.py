@@ -16,7 +16,7 @@ class ServerTests(unittest.TestCase):
             app=create_app(d)
             store=app.state.store
             add_user(store,"host","test-password","player")
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 session=client.post("/api/login",json={"username":"host","password":"test-password"}).json()
                 headers={"Authorization":"Bearer "+session["token"]}
                 room=client.post("/api/rooms",headers=headers,json={"name":"for test"}).json()["id"]
@@ -37,7 +37,7 @@ class ServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(directory)
             add_user(app.state.store, "host", "test-password", "player")
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 login = client.post("/api/login", json={"username": "host", "password": "test-password"}).json()
                 headers = {"Authorization": "Bearer "+login["token"]}
                 room = client.post("/api/rooms", headers=headers, json={}).json()["id"]
@@ -75,7 +75,7 @@ class ServerTests(unittest.TestCase):
             store=app.state.store
             add_user(store,"root","root-password","root")
             add_user(store,"player","player-password","player")
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 root={"Authorization":"Bearer "+client.post("/api/login",json={"username":"root","password":"root-password"}).json()["token"]}
                 credentials={"username":"player","password":"player-password"}
                 old={"Authorization":"Bearer "+client.post("/api/login",json=credentials).json()["token"]}
@@ -114,7 +114,7 @@ class ServerTests(unittest.TestCase):
             store = app.state.store
             for name, role in (("root", "root"), ("host", "player"), ("peer", "player")):
                 add_user(store, name, "pass-1234", role)
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 def login(name):
                     result = client.post("/api/login", json={"username":name,"password":"pass-1234"})
                     return {"Authorization":"Bearer " + result.json()["token"]}
@@ -218,7 +218,7 @@ class ServerTests(unittest.TestCase):
             app=create_app(directory)
             add_user(app.state.store,"root","root-password","root")
             add_user(app.state.store,"player","player-password","player")
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 def auth(name):
                     session=client.post("/api/login",json={"username":name,"password":name+"-password"}).json()
                     return {"Authorization":"Bearer "+session["token"]}
@@ -233,7 +233,7 @@ class ServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);s=app.state.store
             add_user(s,"root","a-long-root-password","root")
-            with TestClient(app) as c:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as c:
                 self.assertEqual(c.get("/api/rooms").status_code,401)
                 self.assertEqual(c.post("/api/login",json={"username":"root","password":"wrong"}).status_code,401)
                 token=c.post("/api/login",json={"username":"root","password":"a-long-root-password"}).json()["token"]

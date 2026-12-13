@@ -253,7 +253,11 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
             from .registration import remove_code
             for code in c.execute("SELECT id FROM registration_codes WHERE creator=?", (target,)).fetchall():
                 remove_code(c, code["id"])
-            for table, column in (('registration_grants','actor'),('registration_visible','actor'),('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
+            from uuid import uuid4
+            anonymous="deleted-"+uuid4().hex
+            c.execute("UPDATE visits SET actor=? WHERE actor=?",(anonymous,target))
+            c.execute("UPDATE room_events SET actor=? WHERE actor=?",(anonymous,target))
+            for table, column in (('player_keys','actor'),('registration_grants','actor'),('registration_visible','actor'),('personal_profiles','actor'),('panel_grants','actor'),('sessions','actor'),('members','actor'),('managers','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name'),('account_settings','name'),('accounts','name')):
                 c.execute(f'DELETE FROM {table} WHERE {column}=?', (target,))
             audit(c,actor['name'],'delete_user',target)
             return {'ok':True}
@@ -281,7 +285,7 @@ def edit_account(store, actor, target, body, delete=False, allow_self_delete=Fal
         if changed_password or body.get('disabled') or (body.get('role')=='player' and row['role']=='admin'):
             c.execute('DELETE FROM sessions WHERE actor=?',(target,))
         if renamed:
-            for table,column in (('registration_grants','actor'),('registration_visible','actor'),('registration_codes','creator'),('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
+            for table,column in (('player_keys','actor'),('visits','actor'),('room_events','actor'),('registration_grants','actor'),('registration_visible','actor'),('registration_codes','creator'),('personal_profiles','actor'),('panel_grants','actor'),('accounts','name'),('account_settings','name'),('sessions','actor'),('rooms','owner'),('rooms','host'),('managers','actor'),('members','actor'),('versions','actor'),('recovery_uploads','actor'),('launch_reservations','actor'),('account_bans','name'),('ban_notices','actor'),('ban_host_drains','actor'),('account_activity','name'),('account_directory_permissions','name'),('account_change_budget','name')):
                 c.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(name,target))
         audit(c,actor['name'],'edit_user',target,{'fields':list(body),'new_name':name})
         return {'ok':True,'username':name}

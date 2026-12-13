@@ -19,7 +19,7 @@ class FrontendLayoutContractTests(unittest.TestCase):
         for path in re.findall(r'\b(?:src|href)="([^"#]+)"', html):
             if "://" in path or path.startswith("data:") or path in {"./", "/"}:
                 continue
-            target = (ASSETS / ("desktop_ui" if path in {"i18n.js", "signup.js", "signup.css"} else folder) / path.split("?", 1)[0]).resolve()
+            target = (ASSETS / ("desktop_ui" if path in {"i18n.js", "signup.js", "signup.css", "continuum.css", "continuum.js"} else folder) / path.split("?", 1)[0]).resolve()
             self.assertTrue(target.is_file(), f"Missing local asset: {target}")
             self.assertTrue(target.is_relative_to(ASSETS.resolve()))
         return html

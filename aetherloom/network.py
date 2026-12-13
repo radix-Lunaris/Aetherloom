@@ -124,7 +124,7 @@ class Network:
         from websockets.asyncio.client import connect
         parts=urlsplit(self.url)
         url=urlunsplit(('wss' if parts.scheme=='https' else 'ws',parts.netloc,'/api/relay','',''))
-        ws=await connect(url,max_size=65580,max_queue=4,proxy=None,open_timeout=10)
+        ws=await connect(url,additional_headers={'X-Aetherloom-Version':__import__('aetherloom').__version__},max_size=65580,max_queue=4,proxy=None,open_timeout=10)
         try:
             await ws.send(json.dumps(dict(token=self.token,sid=info['sid'],side=info['side'],resume=info['resume'])))
             response=json.loads(await asyncio.wait_for(ws.recv(),10))

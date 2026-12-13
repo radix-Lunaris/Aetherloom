@@ -10,7 +10,7 @@ class RoomOptionsTests(unittest.TestCase):
             app=create_app(d)
             for name,role in [('owner','player'),('member','player'),('global','admin')]:
                 add_user(app.state.store,name,'123456',role)
-            with TestClient(app) as client:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as client:
                 def login(name):
                     token=client.post('/api/login',json={'username':name,'password':'123456'}).json()['token']
                     return {'Authorization':'Bearer '+token}

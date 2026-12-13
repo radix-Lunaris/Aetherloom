@@ -1,7 +1,9 @@
 "use strict";
 (() => {
  const entries = new Map();
- const rows = `首页|Home|ホーム
+ const rows = `房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。|Room rules take priority. Your local rules initialize an unconfigured room on first successful hosting.|ルーム設定を優先。未設定なら初回ホスト成功時にローカル設定を適用します。
+正版验证|Online authentication|オンライン認証
+首页|Home|ホーム
 账号|Accounts|アカウント
 实例|Instance|インスタンス
 实例库|Library|ライブラリ

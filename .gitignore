@@ -19,3 +19,4 @@ assets/*.jar
 
 
 agent/build/
+/promo/1.4.0/*.png

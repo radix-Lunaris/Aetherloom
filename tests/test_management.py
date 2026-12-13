@@ -10,7 +10,7 @@ class ManagementTests(unittest.TestCase):
             app=create_app(d)
             for name,role in [('root','root'),('admin','admin'),('friend','player'),('other','player')]:
                 add_user(app.state.store,name,'123456',role)
-            with TestClient(app) as c:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as c:
                 def login(name,password='123456'):
                     r=c.post('/api/login',json=dict(username=name,password=password))
                     self.assertEqual(r.status_code,200,r.text)
@@ -44,7 +44,7 @@ class ManagementTests(unittest.TestCase):
     def test_self_service_name_budget_is_independent_of_password(self):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);add_user(app.state.store,'friend','123456','player')
-            with TestClient(app) as c:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as c:
                 token=c.post('/api/login',json=dict(username='friend',password='123456')).json()['token']
                 headers={'Authorization':'Bearer '+token}
                 for index in range(1,6):
@@ -55,7 +55,7 @@ class ManagementTests(unittest.TestCase):
     def test_expired_unpublished_room_can_be_deleted(self):
         with tempfile.TemporaryDirectory() as d:
             app=create_app(d);add_user(app.state.store,'owner','123456','player')
-            with TestClient(app) as c:
+            with TestClient(app, headers={"X-Aetherloom-Version":__import__("aetherloom").__version__}) as c:
                 token=c.post('/api/login',json=dict(username='owner',password='123456')).json()['token']
                 headers={'Authorization':'Bearer '+token}
                 room=c.post('/api/rooms',headers=headers,json={'name':'abandoned upload'}).json()['id']

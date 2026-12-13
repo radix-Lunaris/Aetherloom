@@ -23,6 +23,13 @@ def collect(store, *, grace=3600, batch=1024, dry_run=False, verify=False):
         room_ids={r["id"] for r in rooms}
         required={r["head"] for r in rooms if r["head"]}
         required.update(r["version"] for r in c.execute("SELECT room,version FROM retained_versions").fetchall() if r["room"] in room_ids)
+        from .timeline import history
+        for room in room_ids:
+            for key,item in history(c,room,now).items():
+                if item["protected"]:
+                    required.add(key)
+                elif not dry_run and item["kind"] not in ("discarded","retired"):
+                    c.execute("UPDATE editions SET kind='retired' WHERE vid=?",(key,))
         versions=c.execute("SELECT id,room,manifest,candidate FROM versions").fetchall()
         protected={}
         found=set()
