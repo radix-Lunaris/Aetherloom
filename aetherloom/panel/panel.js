@@ -370,7 +370,10 @@ async function roomDialog(item){try{
  {key:'environment',label:t('游戏环境（版本和加载器）'),value:item.environment||'',required:true},
  {key:'mode',label:t('连接策略'),value:item.mode||'AUTO',options:['AUTO','RELAY','DIRECT']}];
  if(canTransfer)fields.push({key:'owner',label:t('所有者账号'),value:item.owner,options:options.map(account=>account.name),required:true});
- dialog(t('管理共享房间'),fields,body=>api('rooms/'+item.id,body,'PATCH'));}catch(e){message(e.message,true);}}
+ dialog(t('管理共享房间'),fields,body=>api('rooms/'+item.id,body,'PATCH'));
+ const form=document.querySelector('dialog:last-of-type form'),rules=element('button','secondary',Loom.tr('房间预设|Host rules|ルーム設定'));
+ rules.type='button';rules.onclick=()=>Loom.manage(item);
+ form.insertBefore(rules,form.querySelector('.dialog-error'));}catch(e){message(e.message,true);}}
 function personRow(name, current, choices, update, profile){
  const row=element("div","person-row"),avatar=element("span","avatar",Array.from(name)[0].toUpperCase());
  showAvatar(avatar,profile?.avatar,profile?.nickname||name);

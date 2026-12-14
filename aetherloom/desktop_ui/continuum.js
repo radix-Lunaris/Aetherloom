@@ -173,6 +173,7 @@ window.Loom=(()=>{
    catch(e){if(ticket===serial)part.replaceChildren(n("p",e.message))}
   }
   for(const [k,v] of Object.entries(tabs)){
+   if(k==="settings"&&!desktop)continue;
    if(k==="notes"&&(!desktop||!state.user?.lab))continue;
    const b=btn(v,()=>load(k));b.dataset.key=k;nav.append(b)
   }
@@ -398,22 +399,23 @@ window.Loom=(()=>{
   const old=el("cx-gate");if(old)old.remove();
   if(!["root","admin"].includes(role))return;
   const box=n("div",null,"surface cx-gate");box.id="cx-gate";el("view-preferences").append(box);
-  let data;
-  const info=n("span"),toggle=btn("…",async()=>{
-   if(!data)return;
-   const allow=!data.relaxed;
-   if(allow&&!await confirmBox(tr("版本门|Version gate|バージョン制限"),tr("临时允许不同版本连接 15 分钟。旧客户端可能缺少房间规则支持。|Allow version mismatch for 15 minutes? Older clients may lack room rules.|15分間のみ異なるバージョンを許可しますか？")))return;
-   data=await api("panel/version-gate",{allow},"PUT");paint()
-  });
+  const info=n("span"),toggle=n("input");
+  toggle.type="checkbox";toggle.setAttribute("role","switch");
+  toggle.setAttribute("aria-label",tr("版本校验|Version checking|バージョン確認"));
+  toggle.disabled=true;
   box.append(n("h3",tr("版本门|Version gate|バージョン制限")),info,toggle);
-  function paint(){
-   const seconds=Math.max(0,Math.ceil(data.until-Date.now()/1000));
-   info.textContent=data.version+"  ·  "+(seconds?data.actor+" · "+time((data.until-900)*1000)+" · "+seconds+"s":tr("严格同版本|Exact version required|完全一致"));
-   toggle.textContent=seconds?tr("立即恢复严格校验|Enforce now|制限を復元"):tr("临时放行 15 分钟|Allow for 15 minutes|15分間許可");
-   toggle.classList.toggle("cx-danger",!!seconds);data.relaxed=seconds>0
+  function paint(data){
+   toggle.checked=!data.relaxed;
+   info.textContent=data.version+" · "+tr(data.relaxed?"已关闭，允许不同版本连接|Off · versions may differ|オフ・異なるバージョンを許可":"已开启，要求版本一致|On · exact version required|オン・同一バージョンのみ");
+   toggle.disabled=false
   }
-  const poll=()=>api("panel/version-gate").then(v=>{data=v;paint()}).catch(e=>info.textContent=e.message);
-  poll();const timer=setInterval(()=>{if(!box.isConnected)return clearInterval(timer);if(data)paint();if(!el("view-preferences").hidden&&Math.floor(Date.now()/1000)%10===0)poll()},1000)
+  toggle.onchange=async()=>{
+   const enabled=toggle.checked;toggle.disabled=true;
+   try{paint(await api("panel/version-gate",{allow:!enabled},"PUT"))}
+   catch(e){toggle.checked=!enabled;toggle.disabled=false;info.textContent=e.message}
+  };
+  api("panel/version-gate").then(paint).catch(e=>info.textContent=e.message);
+
  }
- return {detail,roomCard,desktopTick,primary,quality,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,tr}
+ return {detail,roomCard,desktopTick,primary,quality,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
 })();

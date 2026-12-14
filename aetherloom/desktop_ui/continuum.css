@@ -88,3 +88,8 @@ body:has(#cx-wait:not([hidden])) .main-area{padding-bottom:144px}
 #task-progress.cx-failure .task-progress-header::before{background:var(--danger,#d1435b)}
 .room-actions:has(.cx-play){justify-content:flex-end;gap:10px}
 .room-actions .cx-play{margin-left:auto}
+
+.cx-gate input[role=switch]{appearance:none;width:48px;height:27px;flex-shrink:0;border-radius:20px;background:var(--muted);border:0;cursor:pointer;padding:3px;transition:background .2s}
+.cx-gate input[role=switch]:before{content:"";display:block;width:21px;height:21px;border-radius:50%;background:white;transition:transform .2s}
+.cx-gate input[role=switch]:checked{background:var(--accent)}
+.cx-gate input[role=switch]:checked:before{transform:translateX(21px)}

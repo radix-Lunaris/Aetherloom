@@ -57,7 +57,7 @@ def gate(store):
     with store.connect() as c:
         row=c.execute("SELECT * FROM protocol_gate WHERE id=1").fetchone()
     until=row['until_at'] if row else 0
-    return dict(version=__version__,until=until,actor=row['actor'] if row else '',relaxed=until>time.time())
+    return dict(version=__version__,until=until,actor=row['actor'] if row else '',enabled=until!=-1 and until<=time.time(),relaxed=until==-1 or until>time.time())
 
 
 def mismatch(store,version):
@@ -129,7 +129,7 @@ def install(app,store,auth,participant,room_role):
     @app.put('/api/panel/version-gate')
     def change_gate(body:dict,user=Depends(staff)):
         if type(body.get('allow'))!=bool:raise ValueError('开关值无效')
-        until=int(time.time())+900 if body['allow'] else 0
+        until=-1 if body['allow'] else 0
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             c.execute('DELETE FROM protocol_gate')

@@ -48,7 +48,8 @@ class ContinuumTests(unittest.TestCase):
         staff=self.login("staff",True)
         self.assertTrue(self.client.put(url,headers=staff,json=dict(allow=True)).json()["relaxed"])
         self.client.post(launch,headers=old).raise_for_status()
-        with self.store.connect() as c:c.execute("UPDATE protocol_gate SET until_at=1")
+        with self.store.connect() as c:self.assertEqual(c.execute("SELECT until_at FROM protocol_gate").fetchone()[0],-1)
+        self.client.put(url,headers=staff,json=dict(allow=False)).raise_for_status()
         self.assertEqual(self.client.post(launch,headers=old).status_code,426)
 
     def test_room_defaults_and_wait(self):

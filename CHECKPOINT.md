@@ -1,3 +1,7 @@
+## 1.4.1
+
+Web 房间配置入口和持久版本门开关调整。现有三个房间作弊选项通过审计更新。按 CI 通过提交构建、发行及部署，线上凭据和验收记录存于 .local。
+
 ## 1.4.0 Continuum
 
 - 基线 dev f97e913。新功能范围和升级说明见 RELEASE_NOTES.md。海报用项目原有素材排版，脚本 scripts/continuum-posters.cjs 依赖 Playwright，输出 promo/1.4.0。
