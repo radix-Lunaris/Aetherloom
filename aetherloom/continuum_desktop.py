@@ -141,6 +141,33 @@ def unread(d,api,room):
     popup.events.closed+=mark
 
 
+def request_close(d):
+    """Return from native FormClosing before touching WebView or the window."""
+    if d.quitting:return True
+    import threading
+    if getattr(d,"close_dispatching",False):return False
+    d.close_dispatching=True
+    def dispatch():
+        try:
+            mode=d.data.get("close_mode")
+            if d.tray is not None and mode=="tray":
+                d.window.hide()
+            elif not mode and d.tray is not None:
+                d.window.evaluate_js("window.Loom.closeChoice()")
+            elif d.job:
+                d._note("请先保存并结束共享任务")
+                d.window.evaluate_js("window.Loom.showTasks()")
+            else:
+                d.quitting=True
+                if d.popup:d.popup.destroy()
+                d.window.destroy()
+        except Exception as error:
+            d._note("关闭窗口失败 "+str(error))
+        finally:d.close_dispatching=False
+    threading.Thread(target=dispatch,daemon=True).start()
+    return False
+
+
 def tray(d):
     if sys.platform!='win32':return
     from System import Action

@@ -1134,23 +1134,7 @@ def main():
     window = webview.create_window("Aetherloom",str(page),width=1180,height=810,min_size=(800,580))
     window.expose(controller.snapshot, controller.invoke)
     controller.window = window
-    def closing():
-        if controller.quitting:return True
-        mode=controller.data.get('close_mode')
-        if controller.tray is not None and mode=='tray':
-            window.hide()
-            return False
-        if not mode and controller.tray is not None:
-            window.evaluate_js("window.Loom.closeChoice()")
-            return False
-        if controller.job:
-            controller._note("请先保存并结束共享任务")
-            window.evaluate_js("window.Loom.showTasks()")
-            return False
-        controller.quitting=True
-        if controller.popup:controller.popup.destroy()
-        return True
-    window.events.closing += closing
+    window.events.closing += lambda:cx.request_close(controller)
     smoke = "--smoke-test" in sys.argv
     result = []
     def start():
