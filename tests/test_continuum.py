@@ -55,7 +55,7 @@ class ContinuumTests(unittest.TestCase):
     def test_room_defaults_and_wait(self):
         url=self.base+"/host-settings"
         body=dict(settings={"players":"12","pvp":"禁止"},revision=0)
-        self.assertEqual(self.client.put(url,headers=self.owner,json=body).status_code,403)
+        self.assertEqual(self.client.put(url,headers=self.member,json=body).status_code,403)
         panel=self.login("owner",True)
         self.client.put(url,headers=panel,json=body).raise_for_status()
         self.assertEqual(self.client.put(url,headers=panel,json=body).status_code,409)
@@ -66,6 +66,32 @@ class ContinuumTests(unittest.TestCase):
                          epoch=lease["epoch"],presets={"players":"9"})).raise_for_status()
         self.assertEqual(self.client.get(url,headers=self.member).json()["settings"]["players"],"12")
         self.assertIn("owner",self.client.get(self.base+"/activity",headers=self.member).json()["stats"])
+
+    def test_desktop_host_rule_permissions_and_revocation(self):
+        url=self.base+"/host-settings"
+        staff=self.login("staff")
+        root=self.login("root")
+        def save(h,expected):
+            current=self.client.get(url,headers=h)
+            if expected==200:current.raise_for_status()
+            revision=current.json().get("revision",0)
+            result=self.client.put(url,headers=h,json={"settings":{"cheats":True},"revision":revision})
+            self.assertEqual(result.status_code,expected,result.text)
+        for h in (self.member,staff):
+            save(h,403)
+        for h in (self.owner,root):
+            self.assertTrue(self.client.get(url,headers=h).json()["can_edit"])
+            save(h,200)
+        with self.store.connect() as c:
+            c.execute("INSERT INTO managers VALUES (?,?)",(self.room,"guest"))
+        self.assertTrue(self.client.get(url,headers=self.member).json()["can_edit"])
+        save(self.member,200)
+        stale=self.client.get(url,headers=self.member).json()
+        with self.store.connect() as c:c.execute("DELETE FROM managers WHERE room=?",(self.room,))
+        self.assertFalse(self.client.get(url,headers=self.member).json()["can_edit"])
+        self.assertEqual(self.client.put(url,headers=self.member,json={"settings":{},"revision":stale["revision"]}).status_code,403)
+        # Web server admins keep their global authority.
+        save(self.login("staff",True),200)
 
     def test_message_opt_in_and_read_receipt(self):
         url=self.base+"/messages"

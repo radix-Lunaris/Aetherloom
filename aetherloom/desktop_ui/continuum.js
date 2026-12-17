@@ -133,14 +133,15 @@ window.Loom=(()=>{
  };
  async function settings(r,box,d){
   const data=await request(r,"host-settings"),form=n("form",null,"cx-rules"),fields={};
+  const canEdit=data.can_edit===true;
   box.append(n("p",data.revision?"#"+data.revision+" · "+data.actor+" · "+tr("下次托管生效|Applies next session|次回有効"):tr("尚未配置，首次成功托管后采用该玩家的本地预设。|The first successful host supplies the defaults.|初回ホスト成功時に設定を引き継ぎます。")));
   for(const [k,[label,choices]] of Object.entries(schemas)){
    const value=data.settings[k],f=choices===true?input("checkbox",""):choices?select(Object.fromEntries(["",...choices].map(o=>[o,o||"沿用世界"])),value||""):input("text",value||"");
    if(choices===true)f.checked=!!value;
-   f.disabled=desktop||!r.can_manage;fields[k]=f;form.append(field(label,f))
+   f.disabled=!canEdit;fields[k]=f;form.append(field(label,f))
   }
   box.append(form);
-  if(!desktop&&r.can_manage)box.append(bar(btn("保存 Host 预设",async()=>{
+  if(canEdit)box.append(bar(btn("保存 Host 预设",async()=>{
    const settings=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.type==="checkbox"?v.checked:v.value]));
    if(settings.official_auth&&!await confirmBox(tr("正版验证|Online authentication|認証"),tr("离线身份可能无法加入。|Offline players may be unable to join.|オフラインでは参加できない場合があります。")))return;
    await request(r,"host-settings",{settings,revision:data.revision},"PUT");d.close()

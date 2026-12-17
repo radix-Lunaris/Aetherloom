@@ -1,3 +1,7 @@
+## 1.4.3
+
+房间预设 GET 返回实时 can_edit，桌面可保存，PUT 允许房主、实例管理员及 root。覆盖普通玩家、软件服务器管理员无实例授权、撤销实例管理员、Web 管理员及 root 的权限测试。
+
 ## 1.4.2
 
 排查发现原生 FormClosing 等待 closing 回调，而回调内 evaluate_js 等待主线程。提取 request_close，将窗口调用放到工作线程，保留活动任务的退出保护。已用独立配置、真实 Windows FormClosing 验证首次选择托盘、恢复窗口、再次关闭以及首次直接退出，均通过。加入 Windows CI 回归检查。

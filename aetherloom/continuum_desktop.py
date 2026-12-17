@@ -15,7 +15,7 @@ ROUTES = {
     "GET":r"(?:versions|host-settings|messages|cover|activity\?offset=\d{1,6})",
     "POST":r"(?:messages(?:/read)?|versions/[a-f0-9]{32}/(?:restore|pin|discard))",
     "DELETE":r"messages/[a-f0-9]{32}",
-    "PUT":r"retention"
+    "PUT":r"(?:retention|host-settings)"
 }
 
 

@@ -156,13 +156,13 @@ def install(app,store,auth,participant,room_role):
     def settings(room:str,user=Depends(auth)):
         with store.connect() as c:
             member(c,room,user)
-            return rules(c,room)
+            return {**rules(c,room),'can_edit':room_role(c,room,user) in ('server','owner','admin')}
 
     @app.put(base+'/host-settings')
     def configure(room:str,body:dict,user=Depends(auth)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            if not user.get('panel_session') or room_role(c,room,user) not in ('server','owner','admin'):raise HTTPException(403)
+            if room_role(c,room,user) not in ('server','owner','admin'):raise HTTPException(403)
             set_rules(c,room,user['name'],body.get('settings'),body.get('revision'))
             return rules(c,room)
 
