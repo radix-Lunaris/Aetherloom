@@ -66,6 +66,14 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertIn("ripples.shift()", source)
         self.assertIn("lostpointercapture", source)
 
+    def test_panel_click_and_drag_are_distinct(self):
+        source = (ASSETS / "panel/particle-block.js").read_text(encoding="utf-8")
+        self.assertIn("canvas.setPointerCapture", source)
+        self.assertIn("!orbit.moved)ripple(", source)
+        self.assertIn("release(e.type==='pointerup')", source)
+        self.assertIn("orbit.tilt", source)
+        self.assertIn("orbit.turn", source)
+
     def test_identity_and_field_controls(self):
         panel = ASSETS / "panel"
         icon = (panel / "mark.ico").read_bytes()

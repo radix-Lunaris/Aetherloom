@@ -13,7 +13,7 @@
   const resolution=96;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   function smooth(x){const t=clamp(x);return t*t*(3-2*t)}
-  const stride=14;
+  const stride=12;
   const tau=Math.PI*2, clamp=x=>Math.max(0,Math.min(1,x));
   const toggle=document.getElementById('motion');
   let pause=reduce.matches;
@@ -31,13 +31,13 @@
         const grass=side===0||(side>1&&v<edge[ix]);
         const shade=Math.floor((patches[ix+16*Math.floor(v*16)]*.67+rand()*.33)*5);
         const a=rand()*tau, dist=.27+rand()*.94;
-        // Second home: two strands following a twisted, crossing relay loop.
-        const t=tau*rand(),fiber=rand()*tau,spread=.05+.29*rand()**2;
-        const sx=Math.sin(t),cz=Math.cos(t),phase=fiber+4*t;
-        const strand=spread*Math.cos(phase)+.13*Math.sin(3*t+side*Math.PI);
-        const height=spread*Math.sin(phase)+.13*Math.cos(3*t+side*Math.PI);
+        // A figure-eight swept round a circle with one half twist. The folds
+        // become luminous where many depths project to the same pixel.
+        const t=tau*rand(),fiber=tau*rand(),h=Math.sin(fiber),k=Math.sin(2*fiber);
+        const half=Math.sin(t/2),turn=Math.cos(t/2);
+        const ring=1.10+.46*(turn*h-half*k),z=.49*(half*h+turn*k);
         bins[shade+(grass?0:5)].push(u,v,rand(),dist*Math.cos(a),dist*Math.sin(a),
-          0,0,0,0,1.54*sx-strand*Math.cos(2*t),1.49*sx*cz+strand*cz,.54*cz+height,sx,cz);
+          0,0,0,0,ring*Math.cos(t),ring*Math.sin(t),z);
       }
       return {...f,bins:bins.map(a=>new Float32Array(a))};
     });
@@ -111,7 +111,7 @@
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
   const dark=['#72a06b','#9ab66d','#bdda91','#eff6c8','#fffddd','#9d6b55','#c59268','#dbad83','#ffdfb7','#ffefda'].map(rgb);
   const paper=['#20551b','#266d22','#35881b','#508717','#6d9617','#522319','#6a3521','#7b4226','#8f4928','#a06438'].map(rgb);
-  const silk=['#988b7b','#c7b4a2','#efdbc5','#fff0da','#fffdf2','#9e7572','#d79778','#ffc699','#ffe5cc','#fff9ed'].map(rgb);
+  const silk=['#e1ddd4','#e9e6de','#f4f0e8','#fbf8f0','#fffdf2','#e6dfd6','#e9e2db','#eee8df','#f9f7ef','#fff9ed'].map(rgb);
   const copper=['#382f29','#534439','#785a46','#906d4a','#916734','#5e2f2b','#763d23','#934727','#a44615','#ba5e35'].map(rgb);
   // Raster fallback for WebViews with GPU acceleration disabled.
   const paletteCache=new Map();
@@ -122,7 +122,7 @@
       const r=points[j+2]*2.7;
       const color=points[j+3]+','+points[j+4]+','+points[j+5];
       if(!dots.has(color)){
-        if(dots.size>=440)dots.clear();
+        if(dots.size>=520)dots.clear();
         const sprite=document.createElement('canvas');sprite.width=sprite.height=32;
         const brush=sprite.getContext('2d');
         const tint=[3,4,5].map(n=>Math.round(points[j+n]*255)).join(',');
@@ -145,6 +145,23 @@
     let width=0,height=0,dpr=1,scale=0,size=0,cloud,visible=false;
     let last=0,age=0,yaw=.69,frame=0,press=false,held=0,rest=0,cycle=0;
     const ripples=[];
+    const orbit={x:0,y:0,dx:0,dy:0,tilt:0,turn:0,vx:0,vy:0,heat:0,moved:false};
+    function steer(seconds){
+      const grip=press&&orbit.moved;
+      const gain=1-Math.exp(-(grip?19:5.2)*seconds);
+      // Integrate every event between frames, then let the model coast.
+      const angular=1.08/(Math.max(seconds,.01)*scale);
+      const limit=value=>Math.max(-6,Math.min(6,value));
+      orbit.vx+=(limit(-orbit.dx*angular)-orbit.vx)*gain;
+      orbit.vy+=(limit(orbit.dy*angular)-orbit.vy)*gain;
+      orbit.turn+=orbit.vx*seconds;orbit.tilt+=orbit.vy*seconds;
+      orbit.heat=Math.max(orbit.heat*Math.exp(-2.4*seconds),clamp(Math.hypot(orbit.vx,orbit.vy)/5));
+      if(!press){
+        orbit.tilt*=Math.exp(-2.2*seconds);
+        orbit.turn*=Math.exp(-1.65*seconds);
+      }
+      orbit.dx=orbit.dy=0;
+    }
     const legend=stage.querySelector('.field-id');
     const label=legend?.lastChild;
     // Each pointer path is sampled in canvas coordinates. The wake fades even
@@ -166,7 +183,7 @@
           pointer.x=trail.x=width/2;pointer.y=trail.y=height*(hero&&width>520?.43:.5);
           pointer.active=true;
         }
-        ripple(pointer.x,pointer.y);
+        orbit.x=pointer.x;orbit.y=pointer.y;orbit.moved=false;
       }
       rest=0;
       stage.classList.toggle('melting',value);wake();
@@ -174,23 +191,31 @@
     function locate(e) {
       const rect=canvas.getBoundingClientRect();
       pointer.x=e.clientX-rect.left;pointer.y=e.clientY-rect.top;
+      if(press&&pointer.id===e.pointerId){
+        const dx=pointer.x-orbit.x,dy=pointer.y-orbit.y;
+        if(orbit.moved||dx*dx+dy*dy>16){
+          orbit.dx+=dx;orbit.dy+=dy;orbit.x=pointer.x;orbit.y=pointer.y;orbit.moved=true;
+        }
+      }
       if(!pointer.active){trail.x=pointer.x;trail.y=pointer.y;trail.vx=trail.vy=0}
       pointer.active=true;
     }
-    function release() {
+    function release(commit=false) {
+      if(commit===true&&press&&!orbit.moved)ripple(orbit.x,orbit.y);
       pointer.id=null;pointer.active=false;hold(false);
     }
     if(interactive){
       canvas.addEventListener('pointermove',e=>{
-        if(!pause&&(pointer.id===null||pointer.id===e.pointerId))locate(e);
+        if(!pause&&e.isPrimary&&(pointer.id===null||pointer.id===e.pointerId))locate(e);
       });
       canvas.addEventListener('pointerdown',e=>{
-        if(pause||!e.isPrimary||e.button!==0)return;
+        if(pause||press||!e.isPrimary||e.button!==0)return;
         locate(e);pointer.id=e.pointerId;canvas.setPointerCapture(e.pointerId);hold(true);
       });
       for(const name of ['pointerup','pointercancel','lostpointercapture']){
         canvas.addEventListener(name,e=>{if(e.pointerId===pointer.id){
-          release();
+          if(e.type==='pointerup')locate(e);
+          release(e.type==='pointerup');
           if(e.type==='pointerup'&&e.pointerType==='mouse'&&canvas.matches(':hover'))locate(e);
         }});
       }
@@ -198,7 +223,7 @@
       canvas.addEventListener('keydown',e=>{
         if([' ','Enter'].includes(e.key)){e.preventDefault();hold(true)}
       });
-      canvas.addEventListener('keyup',e=>{if([' ','Enter'].includes(e.key))release()});
+      canvas.addEventListener('keyup',e=>{if(pointer.id===null&&[' ','Enter'].includes(e.key))release(true)});
       canvas.addEventListener('blur',release);
       window.addEventListener('blur',release);
     }
@@ -207,12 +232,13 @@
       const light=document.documentElement.dataset.theme==='light',inks=light?paper:dark;
       ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
       const cx=width/2,cy=height*(hero&&width>520?.43:.5);
-      const sin=Math.sin(yaw),cos=Math.cos(yaw),pitch=.44+.028*Math.sin(age*.55);
+      const turn=yaw+orbit.turn;
+      const sin=Math.sin(turn),cos=Math.cos(turn),pitch=.44+.028*Math.sin(age*.55)+orbit.tilt;
       const vs=Math.sin(pitch),vc=Math.cos(pitch);
       const project=([x,y,z])=>[(x*cos-z*sin)*scale,((x*sin+z*cos)*vs-y*vc)*scale];
-      const radius=Math.max(.48,Math.min(1.67,scale/size*.96));
+      const radius=Math.max(.48,Math.min(emit?1.67:2.14,scale/size*.96));
       const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
-      const reach=Math.max(42,scale*(press?1.15:.64)),reach2=reach*reach;
+      const reach=Math.max(36,scale*(press?.95:.61)),reach2=reach*reach;
       const seconds=dt/60,drag=Math.exp(-6.5*seconds);
       const response=1-Math.exp(-14*seconds);
       const tx=hover?px-trail.x:0,ty=hover?py-trail.y:0;
@@ -222,11 +248,11 @@
       const flow=Math.min(1,scale*.87/(speed+.001));
       const travelX=trail.vx*flow,travelY=trail.vy*flow;
       const motionHeat=clamp(speed/scale*3);
-      const holdStrength=press?smooth((held-.14)/.53):0;
+      const holdStrength=press?smooth((held-.075)/.38):0;
       while(ripples.length&&age-ripples[0].start>1.6)ripples.shift();
       for(const w of ripples){
         const elapsed=age-w.start;
-        w.front=elapsed*scale*2.85;w.strength=(1-elapsed/1.6)**1.6;
+        w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
       }
       // The same grains fly between their two homes. Never swap a texture.
       const phase=cycle%15,reverse=cycle>=15;
@@ -240,7 +266,13 @@
       const intro=hero&&!pause?Math.pow(clamp(1-age/1.22),3):0;
       const scatter=intro+Math.sin(Math.PI*blend)**2*.86;
       const whirl=Math.sin(age*1.9),spin=Math.cos(age*1.9);
-      const sway=Math.sin(age*.56),bob=Math.cos(age*.73);
+      const precession=.73+age*.21+orbit.turn;
+      const ca=Math.cos(precession),sa=Math.sin(precession);
+      const incline=.69+.24*Math.sin(age*.33)+orbit.tilt;
+      const ci=Math.cos(incline),si=Math.sin(incline);
+      const roll=.52+.23*Math.cos(age*.27)+orbit.turn*.35;
+      const cr=Math.cos(roll),sr=Math.sin(roll);
+      const ember=light?0:emit?orbit.heat:Math.round(orbit.heat*8)/8;
       const warm=light?copper:silk;
       if(hero){
         ctx.fillStyle=light?'#92643f':'#ffe2ac';
@@ -262,35 +294,36 @@
       }
       for(const f of cloud){
         const [nx,ny,nz]=f.n,depth=(nx*sin+nz*cos)*vc+ny*vs;
-        if(depth<=0){f.hidden=true;continue}
+        const through=hero&&emit&&!light;
+        if(!through&&depth<=0){f.hidden=true;continue}
         if(f.hidden){
-          // A returning face must not replay a drag from half a rotation ago.
           for(const bin of f.bins)for(let j=5;j<bin.length;j+=stride)bin.fill(0,j,j+4);
           f.hidden=false;
         }
         const [x,y]=project(f.origin),[ux,uy]=project(f.u),[vx,vy]=project(f.v);
         const illumination=.56+.24*ny+.19*(nz*sin-nx*cos)+.18*depth;
-        const alpha=(clamp(illumination)*(1-loop)+loop*.8)*clamp(depth*4);
+        const face=clamp(illumination)*clamp(depth*4);
+        const alpha=through ? (.04+.86*face)*(1-loop)+.39*loop
+                            : (clamp(illumination)*(1-loop)+loop*.76)*clamp(depth*4);
         for(let bin=0;bin<10;bin++){
           const data=f.bins[bin],color=inks[bin];
-          const other=warm[bin],mix=Math.round(loop*20)/20;
+          const other=warm[bin],mix=emit?loop:Math.round(loop*4)/4;
           const red=color[0]+mix*(other[0]-color[0]);
-          const green=color[1]+mix*(other[1]-color[1]);
-          const blue=color[2]+mix*(other[2]-color[2]);
+          // Cooler grains and the brightest folds retain a white core in motion.
+          const heatTint=ember*(.93-.49*(bin%5)/4);
+          const green=(color[1]+mix*(other[1]-color[1]))*(1-.7*heatTint);
+          const blue=(color[2]+mix*(other[2]-color[2]))*(1-.87*heatTint);
           for(let j=0;j<data.length;j+=stride){
             const u=data[j],v=data[j+1],seed=data[j+2],a=data[j+3],b=data[j+4];
             let X=cx+x+u*ux+v*vx,Y=cy+y+u*uy+v*vy;
             // A shallow shell of airborne grains softens the voxel silhouette.
             const fuzz=seed<.14?(1-seed/.14)*scale*.12:0;
             X+=a*fuzz;Y+=b*fuzz;
-            let caustic=0;
             if(loop>0){
-              const z=data[j+11],lx=data[j+9],ly=data[j+10];
-              const drift=sway*.13*z+Math.sin(age*.98+lx*4+z*2)*.038;
-              X+=loop*(cx+(lx+drift)*scale-X);
-              Y+=loop*(cy+(ly+bob*.18*z+drift*.45)*scale-Y);
-              const pulse=Math.abs(data[j+12]*spin+data[j+13]*whirl);
-              caustic=loop*(pulse**18*.75+.27);
+              const lx=data[j+9],ly=data[j+10],lz=data[j+11];
+              const sx=ca*lx-sa*ly,sy=(sa*lx+ca*ly)*ci-lz*si;
+              X+=loop*(cx+(sx*cr-sy*sr)*scale-X);
+              Y+=loop*(cy+(sy*cr+sx*sr)*scale-Y);
             }
             let dx=data[j+5],dy=data[j+6],mx=data[j+7],my=data[j+8];
             let heat=0;
@@ -311,15 +344,16 @@
               if(hover){
                 const rx=X-px,ry=Y-py,d=rx*rx+ry*ry;
                 if(d<reach2){
-                  // At rest the centre remains populated. A drag entrains
-                  // nearby particles in proportion to measured pointer motion.
-                  const fall=(1-d/reach2)**2,swirl=fall*(.48+holdStrength*1.34);
-                  const bind=fall*(.34+.66*seed);
-                  const drift=scale*bind*(.075+.33*holdStrength);
-                  const echo=Math.sin(age*2.2+a*3+v*7);
-                  fx+=-ry*swirl+bind*travelX*(.88+holdStrength*2.9)+drift*(a+echo);
-                  fy+=rx*swirl+bind*travelY*(.88+holdStrength*2.9)+drift*(b+Math.cos(age*2+echo+b));
-                  heat=fall*(.34+.86*holdStrength+motionHeat*1.22);
+                  // The edge bows under a passing pointer. A resting pointer
+                  // barely displaces the centre, avoiding a permanent void.
+                  const fall=(1-d/reach2)**2;
+                  const swirl=fall*(.2+.54*motionHeat+.32*holdStrength);
+                  const bind=fall*(.64+.36*seed);
+                  const bend=bind*(.43+1.45*motionHeat+.28*holdStrength);
+                  const drift=scale*bind*(.021+.066*holdStrength);
+                  fx+=rx*bend-ry*swirl+bind*travelX*(1.6+holdStrength*.72)+drift*a;
+                  fy+=ry*bend+rx*swirl+bind*travelY*(1.6+holdStrength*.72)+drift*b;
+                  heat=fall*(.1+holdStrength*.38+motionHeat*.92);
                 }
               }
               // A wave train compresses successive bands of the point field.
@@ -328,11 +362,11 @@
                 const rx=X-w.x,ry=Y-w.y,d=Math.sqrt(rx*rx+ry*ry+.01);
                 const q=(d-w.front)/scale;
                 if(q<-.86||q>.42)continue;
-                const crest=Math.exp(-q*q*23),wake=Math.exp(-((q+.37)**2)*19);
-                const amplitude=(crest-.65*wake)*w.strength;
-                const impulse=amplitude*scale*seconds*28/d;
+                const crest=Math.exp(-q*q*37),wake=Math.exp(-((q+.37)**2)*24);
+                const amplitude=(crest-.32*wake)*w.strength;
+                const impulse=amplitude*scale*seconds*64/d;
                 mx+=rx*impulse;my+=ry*impulse;
-                heat+=w.strength*(crest*1.2+.35*wake);
+                heat+=w.strength*(crest*.69+.2*wake);
               }
               mx=(mx+38*(fx-dx)*seconds)*drag;my=(my+38*(fy-dy)*seconds)*drag;
               dx+=mx*seconds;dy+=my*seconds;
@@ -341,10 +375,10 @@
             X+=dx;Y+=dy;
             const flicker=.83+.17*Math.sin(a*48+b*22+age*2);
             points[cursor++]=X;points[cursor++]=Y;
-            const energy=heat+caustic;
-            points[cursor++]=radius*(.71+.57*seed+.16*energy)*(1-.23*loop);
+            const energy=heat+ember*.125;
+            points[cursor++]=radius*(.66+.53*seed+.13*energy)*(1-.19*loop);
             points[cursor++]=red;points[cursor++]=green;points[cursor++]=blue;
-            points[cursor++]=alpha*flicker*(.56+.83*seed+energy*1.16)*(1-.32*scatter);
+            points[cursor++]=alpha*flicker*(.58+.8*seed+energy*.87)*(1-.32*scatter);
           }
         }
       }
@@ -360,9 +394,9 @@
         diffuse.clearRect(0,0,w,h);
         diffuse.drawImage(canvas,0,0,w,h);
         ctx.save();ctx.globalCompositeOperation='lighter';
-        // Blur the downsampled light buffer at two scales. Keep the
+        // Blur the downsampled light buffer at multiple scales. Keep the
         // point cores crisp, with the brightest knots lighting the air.
-        for(const [sigma,gain] of [[1.65,.56],[9.5,.79]]){
+        for(const [sigma,gain] of [[1.35,.75],[7.8,.85],[17,.42]]){
           blur.clearRect(0,0,w,h);blur.filter='blur('+sigma+'px)';
           blur.drawImage(haze,0,0);ctx.globalAlpha=gain;
           ctx.drawImage(veil,0,0,width,height);
@@ -376,11 +410,12 @@
       const elapsed=last?now-last:33;
       if(!pause&&elapsed<(hero?15:30)){wake();return}
       last=now;
-      const dt=Math.min(2,elapsed*.06);
+      const dt=Math.min(3,elapsed*.06);
       if(!pause){
         age+=dt/60;
         yaw+=dt*.00225;
         if(press)held+=dt/60;
+        if(interactive)steer(dt/60);
         if(press||Math.hypot(trail.vx,trail.vy)>2)rest=0;
         else rest+=dt/60;
         if(hero&&(rest>1.6||cycle%15>11.5))cycle=(cycle+dt/60)%30;
@@ -393,14 +428,14 @@
       dpr=Math.min(devicePixelRatio||1,2);
       canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
       scale=Math.min(width,height)*(hero?.226:.252);
-      const target=hero?Math.max(64,Math.min(144,Math.round(scale*.77))):Math.min(resolution,Math.max(36,Math.round(scale*1.3)));
-      if(size!==target&&width&&height){size=target;cloud=model(size);points=new Float32Array(size*size*3*7)}
+      const target=hero?Math.max(64,Math.min(emit?144:92,Math.round(scale*.77))):Math.min(resolution,Math.max(36,Math.round(scale*1.3)));
+      if(size!==target&&width&&height){size=target;cloud=model(size);points=new Float32Array(size*size*6*7)}
       wake();
     }).observe(canvas);
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();last=0;wake()});
     new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;held=rest=0;if(pause){yaw=.71;cycle=0}age=Math.max(age,2);wake()};
+    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;held=rest=0;if(pause){yaw=.71;cycle=0;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
   }
   const fields=Array.from(document.querySelectorAll('.point-field'),field).filter(Boolean);
   function motion(value){
