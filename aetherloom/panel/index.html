@@ -23,12 +23,15 @@
     </header>
     <main class="login-main">
       <section class="world-stage">
-        <canvas class="point-field" data-world tabindex="0" role="button" aria-label="按住打散草方块，松开重组"></canvas>
+        <canvas class="point-field" data-world tabindex="0" role="button" aria-label="移动拨动光点，按住拖动旋转，单击产生波纹"></canvas>
         <div class="field-id"><i></i>01 &nbsp; / &nbsp; GRASS BLOCK</div>
         <div class="field-legend">
           <strong aria-label="Aetherloom" id="dot-title"></strong>
-          <div class="gestures"><span><b>MOVE</b>拨动光点</span><span><b>HOLD</b>散开</span><span><b>RELEASE</b>重组</span></div>
+          <div class="gestures"><span><b>MOVE</b>拨动光点</span><span><b>DRAG</b>旋转光场</span><span><b>TAP</b>激起涟漪</span></div>
         </div>
+        <button id="world-next" type="button" aria-label="切换粒子造型" aria-disabled="false">
+          Next <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+        </button>
       </section>
       <section class="login-form-area" aria-labelledby="login-title">
         <div class="login-card">

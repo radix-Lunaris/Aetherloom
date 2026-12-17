@@ -5,6 +5,10 @@
 开启动效|Play motion|動きを再生
 按住打散草方块，松开重组|Hold to scatter the block, release to reassemble|長押しでブロックを分解、離すと再構成
 拨动光点|Disturb|揺らす
+旋转光场|Rotate|回転
+激起涟漪|Ripple|波紋
+切换粒子造型|Next particle shape|次の形へ
+移动拨动光点，按住拖动旋转，单击产生波纹|Move to disturb, drag to rotate, click for ripples|動かして揺らす、ドラッグで回転、クリックで波紋
 散开|Scatter|分解
 重组|Rebuild|再構成
 快速导航|Quick navigation|クイック移動

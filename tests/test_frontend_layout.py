@@ -73,6 +73,8 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertIn("canvas.setPointerCapture", source)
         self.assertIn("!orbit.moved)ripple(", source)
         self.assertIn("release(e.type==='pointerup')", source)
+        self.assertIn('id="world-next"', (ASSETS / "panel/index.html").read_text(encoding="utf-8"))
+        self.assertIn("if(switching())return", source)
         self.assertIn("orbit.tilt", source)
         self.assertIn("orbit.turn", source)
 

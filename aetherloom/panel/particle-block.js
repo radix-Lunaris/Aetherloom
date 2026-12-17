@@ -164,6 +164,16 @@
     }
     const legend=stage.querySelector('.field-id');
     const label=legend?.lastChild;
+    const next=stage.querySelector('#world-next');
+    const interval=15,transition=3.5,period=interval*2;
+    const switching=()=>cycle%interval>=interval-transition;
+    if(next)next.onclick=()=>{
+      if(switching())return;
+      // Both triggers use one timeline so a queued timer cannot skip a shape.
+      const end=cycle<interval?interval:period;
+      cycle=pause?end%period:end-transition;
+      rest=0;wake();
+    };
     // Each pointer path is sampled in canvas coordinates. The wake fades even
     // while the button is held still. Waves remain anchored to the tap.
     const trail={x:0,y:0,vx:0,vy:0};
@@ -255,8 +265,11 @@
         w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
       }
       // The same grains fly between their two homes. Never swap a texture.
-      const phase=cycle%15,reverse=cycle>=15;
-      const blend=smooth((phase-11.5)/3.5);
+      const phase=cycle%interval,reverse=cycle>=interval;
+      if(next&&next.getAttribute('aria-disabled')!==String(switching())){
+        next.setAttribute('aria-disabled',String(switching()));
+      }
+      const blend=smooth((phase-interval+transition)/transition);
       const loop=reverse?1-blend:blend;
       if(label){
         const text=loop>.5?'02  /  HOST RELAY':'01  /  GRASS BLOCK';
@@ -418,7 +431,7 @@
         if(interactive)steer(dt/60);
         if(press||Math.hypot(trail.vx,trail.vy)>2)rest=0;
         else rest+=dt/60;
-        if(hero&&(rest>1.6||cycle%15>11.5))cycle=(cycle+dt/60)%30;
+        if(hero&&(rest>1.6||switching()))cycle=(cycle+dt/60)%period;
       }
       draw(dt);
       if(!pause)wake();
@@ -435,7 +448,7 @@
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();last=0;wake()});
     new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;held=rest=0;if(pause){yaw=.71;cycle=0;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
+    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;held=rest=0;if(pause){yaw=.71;cycle=Math.floor((cycle+transition/2)/interval)*interval%period;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
   }
   const fields=Array.from(document.querySelectorAll('.point-field'),field).filter(Boolean);
   function motion(value){

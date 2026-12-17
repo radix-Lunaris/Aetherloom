@@ -1,6 +1,7 @@
 """Build the Java 8 agent with pinned, privately relocated ASM."""
 from pathlib import Path
 import os,shutil,subprocess,zipfile,hashlib,urllib.request,struct
+from urllib.error import URLError
 
 ASM_SHA256='876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051'
 ASM_URL='https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.8/asm-9.8.jar'
@@ -22,15 +23,31 @@ def relocate(data):
         i+=1
     return bytes(out)+data[pos:]
 
+def fetch_asm():
+    """Use independent Maven Central endpoints when CI hits a CDN limit."""
+    mirrors = (ASM_URL,
+               ASM_URL.replace('repo.maven.apache.org', 'repo1.maven.org'),
+               ASM_URL.replace('repo.maven.apache.org', 'maven-central.storage-download.googleapis.com'))
+    for url in mirrors:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                data = response.read(1024 * 1024)
+        except (URLError, TimeoutError):
+            if url == mirrors[-1]:
+                raise
+            continue
+        if hashlib.sha256(data).hexdigest() != ASM_SHA256:
+            raise ValueError('ASM dependency hash mismatch')
+        return data
+
+
 def build(root=None):
     root=Path(root or Path(__file__).resolve().parent.parent)
     javac=Path(os.environ['JAVA_HOME'])/'bin'/('javac.exe' if os.name=='nt' else 'javac') if os.environ.get('JAVA_HOME') else shutil.which('javac')
     if not javac:raise RuntimeError('Existing build JDK required; no automatic Java installation')
     asm=root/'.local/build-deps/asm-9.8.jar';asm.parent.mkdir(parents=True,exist_ok=True)
     if not asm.exists():
-        with urllib.request.urlopen(ASM_URL,timeout=60) as response:data=response.read(1024*1024)
-        if hashlib.sha256(data).hexdigest()!=ASM_SHA256:raise ValueError('ASM dependency hash mismatch')
-        asm.write_bytes(data)
+        asm.write_bytes(fetch_asm())
     if hashlib.sha256(asm.read_bytes()).hexdigest()!=ASM_SHA256:raise ValueError('ASM dependency hash mismatch')
     classes=root/'agent/build/classes';classes.mkdir(parents=True,exist_ok=True)
     version=subprocess.run([str(javac),'-version'],capture_output=True,text=True,check=True)
