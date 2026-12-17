@@ -56,7 +56,9 @@ class FrontendLayoutContractTests(unittest.TestCase):
 
     def test_panel_motion_and_form_geometry(self):
         css = (ASSETS / "panel/panel.css").read_text(encoding="utf-8")
-        self.assertNotIn("cursor:crosshair", css)
+        for rule in re.findall(r"[^{}]*(?:point-field|world-stage)[^{}]*\{([^}]*)\}", css):
+            self.assertNotIn("cursor:", rule.replace(" ", ""))
+        self.assertNotIn("style.cursor", (ASSETS / "panel/particle-block.js").read_text(encoding="utf-8"))
         self.assertIn("select::picker(select)", css)
         gate = (ASSETS / "desktop_ui/continuum.css").read_text(encoding="utf-8")
         self.assertRegex(gate, r"\.cx-gate input\[role=switch\]\{[^}]*min-height:0")
