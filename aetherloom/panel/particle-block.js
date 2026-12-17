@@ -145,6 +145,9 @@
     let width=0,height=0,dpr=1,scale=0,size=0,cloud,visible=false;
     let last=0,age=0,yaw=.69,frame=0,press=false,held=0,rest=0,cycle=0;
     const ripples=[];
+    // A lens refracts existing grains only. Keep its last centre while it
+    // relaxes so leaving the canvas does not snap the particles back.
+    const lens={x:0,y:0,amount:0};
     const orbit={x:0,y:0,dx:0,dy:0,tilt:0,turn:0,vx:0,vy:0,heat:0,moved:false};
     function steer(seconds){
       const grip=press&&orbit.moved;
@@ -201,6 +204,7 @@
     function locate(e) {
       const rect=canvas.getBoundingClientRect();
       pointer.x=e.clientX-rect.left;pointer.y=e.clientY-rect.top;
+      pointer.touch=e.pointerType==='touch';
       if(press&&pointer.id===e.pointerId){
         const dx=pointer.x-orbit.x,dy=pointer.y-orbit.y;
         if(orbit.moved||dx*dx+dy*dy>16){
@@ -248,7 +252,8 @@
       const project=([x,y,z])=>[(x*cos-z*sin)*scale,((x*sin+z*cos)*vs-y*vc)*scale];
       const radius=Math.max(.48,Math.min(emit?1.67:2.14,scale/size*.96));
       const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
-      const reach=Math.max(36,scale*(press?.95:.61)),reach2=reach*reach;
+      const lensRadius=Math.min(44,Math.max(14,scale*.205));
+      const reach=press?Math.max(36,scale*.95):lensRadius*1.85,reach2=reach*reach;
       const seconds=dt/60,drag=Math.exp(-6.5*seconds);
       const response=1-Math.exp(-14*seconds);
       const tx=hover?px-trail.x:0,ty=hover?py-trail.y:0;
@@ -258,7 +263,17 @@
       const flow=Math.min(1,scale*.87/(speed+.001));
       const travelX=trail.vx*flow,travelY=trail.vy*flow;
       const motionHeat=clamp(speed/scale*3);
+      const focusing=hover&&!press&&!pointer.touch;
+      if(focusing){
+        lens.x=px;lens.y=py;
+      }
+      const responseRate=focusing?14:press?19:5.5;
+      lens.amount=pause?0:lens.amount+((focusing?1:0)-lens.amount)*(1-Math.exp(-responseRate*seconds));
+      const bubble=lensRadius*smooth(lens.amount)*(1-.36*motionHeat);
+      const influence=bubble*1.8;
       const holdStrength=press?smooth((held-.075)/.38):0;
+      const entrain=press ? 1.6+holdStrength*.72 : .52;
+      const glintX=Math.cos(age*1.55),glintY=Math.sin(age*1.55);
       while(ripples.length&&age-ripples[0].start>1.6)ripples.shift();
       for(const w of ripples){
         const elapsed=age-w.start;
@@ -357,15 +372,14 @@
               if(hover){
                 const rx=X-px,ry=Y-py,d=rx*rx+ry*ry;
                 if(d<reach2){
-                  // The edge bows under a passing pointer. A resting pointer
-                  // barely displaces the centre, avoiding a permanent void.
+                  // Pass a small amount of pointer momentum to the wake.
                   const fall=(1-d/reach2)**2;
                   const swirl=fall*(.2+.54*motionHeat+.32*holdStrength);
                   const bind=fall*(.64+.36*seed);
-                  const bend=bind*(.43+1.45*motionHeat+.28*holdStrength);
+                  const bend=bind*(press ? .43+1.45*motionHeat+.28*holdStrength : .48*motionHeat);
                   const drift=scale*bind*(.021+.066*holdStrength);
-                  fx+=rx*bend-ry*swirl+bind*travelX*(1.6+holdStrength*.72)+drift*a;
-                  fy+=ry*bend+rx*swirl+bind*travelY*(1.6+holdStrength*.72)+drift*b;
+                  fx+=rx*bend-ry*swirl+bind*travelX*entrain+drift*a;
+                  fy+=ry*bend+rx*swirl+bind*travelY*entrain+drift*b;
                   heat=fall*(.1+holdStrength*.38+motionHeat*.92);
                 }
               }
@@ -386,6 +400,29 @@
               data[j+5]=dx;data[j+6]=dy;data[j+7]=mx;data[j+8]=my;
             }
             X+=dx;Y+=dy;
+            if(bubble>.5){
+              const rx=X-lens.x,ry=Y-lens.y,dist2=rx*rx+ry*ry;
+              if(dist2<influence*influence){
+                // Bend rays out to a soft moving rim. The mapping becomes the
+                // identity at its outer edge, leaving the rest of the face alone.
+                const r=Math.sqrt(dist2+.0001),q=r/bubble;
+                const fade=1-smooth((q-.85)/.95);
+                const nx=rx/r,ny=ry/r;
+                const sheen=nx*glintX+ny*glintY;
+                const eddy=Math.sin(age*2.1+3*sheen+seed*2);
+                // Use the scatter vector, independent of brightness, to leave
+                // a few bright grains drifting across the centre.
+                const refraction=smooth((Math.abs(a)-.05)/.18);
+                const rim=.93+.052*eddy+.054*a;
+                const target=Math.pow(q**5+rim**5,.2);
+                const offset=bubble*(target-q)*fade*refraction;
+                const angle=fade*(.26*eddy+.22*b+.36*sheen);
+                const cosA=Math.cos(angle),sinA=Math.sin(angle);
+                X=lens.x+(r+offset)*(nx*cosA-ny*sinA);
+                Y=lens.y+(r+offset)*(ny*cosA+nx*sinA);
+                heat+=refraction*fade*(.1+.48*sheen**8);
+              }
+            }
             const flicker=.83+.17*Math.sin(a*48+b*22+age*2);
             points[cursor++]=X;points[cursor++]=Y;
             const energy=heat+ember*.125;
@@ -448,7 +485,7 @@
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();last=0;wake()});
     new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;held=rest=0;if(pause){yaw=.71;cycle=Math.floor((cycle+transition/2)/interval)*interval%period;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
+    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;lens.amount=0;held=rest=0;if(pause){yaw=.71;cycle=Math.floor((cycle+transition/2)/interval)*interval%period;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
   }
   const fields=Array.from(document.querySelectorAll('.point-field'),field).filter(Boolean);
   function motion(value){
