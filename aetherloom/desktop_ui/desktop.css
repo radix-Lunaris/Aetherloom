@@ -845,3 +845,6 @@ body:has(#task-progress:not([hidden])) .main-area { padding-bottom:108px; }
 
 #login-error.signup-success { color:var(--success); background:var(--success-bg); border-color:var(--mint); }
 #login-error.signup-success strong { color:inherit; }
+
+/* Orbit is a transparent silhouette extending beyond the old tile. */
+.brand > img, .world-core > img, .dialog-brand > img { border-radius: 0; object-fit: contain; }

@@ -51,6 +51,18 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertIn('el("appearance-slot").append(el("appearance"))', script)
         self.assertIn('preferences:t("设置")', script)
 
+    def test_identity_and_field_controls(self):
+        panel = ASSETS / "panel"
+        icon = (panel / "mark.ico").read_bytes()
+        self.assertEqual(icon[:6], bytes([0, 0, 1, 0, 9, 0]))
+        self.assertEqual([icon[6+i*16] or 256 for i in range(9)], [16,20,24,32,40,48,64,128,256])
+        png = (panel / "mark.png").read_bytes()
+        self.assertEqual(png, (ASSETS / "desktop_ui" / "mark.png").read_bytes())
+        self.assertIn(png, icon)
+        html = (panel / "index.html").read_text(encoding="utf-8")
+        for item in ('href="mark.ico"', 'id="launcher"', 'id="motion"', 'data-world tabindex="0"'):
+            self.assertIn(item, html)
+
     def test_panel_dynamic_controls_remain_present(self):
         html = (ASSETS / "panel" / "index.html").read_text(encoding="utf-8")
         for form in ("login", "create-user", "panel-entry", "personal-form", "password-form"):

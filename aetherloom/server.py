@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         @app.get('/panel.js')
         def panel_js():
             return FileResponse(static/'panel.js', media_type='application/javascript')
+        @app.get('/mark.ico')
+        def panel_favicon():
+            return FileResponse(static/'mark.ico',media_type='image/x-icon')
         @app.get('/mark.png')
         def panel_mark():
             return FileResponse(static/'mark.png',media_type='image/png')

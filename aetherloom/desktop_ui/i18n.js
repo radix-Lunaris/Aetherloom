@@ -1,7 +1,17 @@
 "use strict";
 (() => {
  const entries = new Map();
- const rows = `房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。|Room rules take priority. Your local rules initialize an unconfigured room on first successful hosting.|ルーム設定を優先。未設定なら初回ホスト成功時にローカル設定を適用します。
+ const rows = `暂停动效|Pause motion|動きを止める
+开启动效|Play motion|動きを再生
+按住打散草方块，松开重组|Hold to scatter the block, release to reassemble|長押しでブロックを分解、離すと再構成
+拨动光点|Disturb|揺らす
+散开|Scatter|分解
+重组|Rebuild|再構成
+快速导航|Quick navigation|クイック移動
+搜索页面|Find a page|ページを検索
+没有匹配的页面|No matching page|該当ページなし
+切换主题|Switch theme|テーマ切替
+房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。|Room rules take priority. Your local rules initialize an unconfigured room on first successful hosting.|ルーム設定を優先。未設定なら初回ホスト成功時にローカル設定を適用します。
 正版验证|Online authentication|オンライン認証
 首页|Home|ホーム
 账号|Accounts|アカウント

@@ -3,32 +3,61 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080a10">
-  <link rel="icon" href="mark.png"><title>Aetherloom · 控制中心</title>
+  <link rel="icon" type="image/x-icon" href="mark.ico"><title>Aetherloom · 控制中心</title>
   <link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="signup.css"><link rel="stylesheet" href="continuum.css">
   <script src="i18n.js" defer></script>
   <script src="signup.js" defer></script><script src="invites.js" defer></script><script src="continuum.js" defer></script><script src="panel.js" defer></script><script src="particle-block.js" defer></script>
 </head>
 <body>
-  <div class="ambient" aria-hidden="true"><div class="aurora aurora-one"></div><div class="aurora aurora-two"></div><div class="ambient-grid"></div></div>
+  <div class="ambient" aria-hidden="true"></div>
 
   <div id="login-section" class="login-shell">
-    <header class="login-header"><a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a><button id="appearance" type="button" aria-label="切换界面主题"></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select></header>
+    <header class="login-header">
+      <a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><strong>Aetherloom</strong></a>
+      <button id="motion" type="button" aria-pressed="true"><i></i><span>暂停动效</span></button>
+      <button id="appearance" type="button" aria-label="切换界面主题"></button>
+      <select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select>
+    </header>
     <main class="login-main">
-      <section class="login-story" aria-label="产品介绍"><span class="live-kicker"><i></i>SELF-HOSTED CONTROL</span><h1>你的世界，<br><span>由你掌握。</span></h1><p>账号、房间与权威存档，都在自己的服务器。<br>清晰的控制，从这一刻开始。</p><div class="login-features"><span>加密连接</span><span>持久世界</span><span>独立身份</span></div><div class="login-art" aria-hidden="true"><canvas class="point-field"></canvas><div class="field-corner"></div></div></section>
-      <section class="login-form-area" aria-labelledby="login-title"><div class="login-card"><div class="login-card-top"><span class="badge accent"><span class="status-dot"></span>PRIVATE CONTROL PLANE</span><span class="mono">01 / 01</span></div><span class="live-kicker"><i></i>WELCOME BACK</span><h1 id="login-title">欢迎回来</h1><p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p><form id="login"><div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div><div class="field"><label for="password">登录密码</label><div class="password-field"><input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024"><button type="button" id="toggle-password" aria-label="显示密码">显示</button></div></div><div id="panel-login-error" class="panel-login-error" role="alert" hidden></div><button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button></form><button type="button" class="signup-link" id="signup-open">注册软件账号</button><div class="login-help"><span>ⓘ</span><p>这是 Aetherloom 软件账号，与 Minecraft 游戏身份无关。网页会话有有效期，过期后请重新登录。</p></div></div><footer class="login-footer"><span>AETHERLOOM / 1.4.3</span><span data-icp></span></footer></section>
+      <section class="world-stage">
+        <canvas class="point-field" data-world tabindex="0" role="button" aria-label="按住打散草方块，松开重组"></canvas>
+        <div class="field-id"><i></i>01 &nbsp; / &nbsp; GRASS BLOCK</div>
+        <div class="field-legend">
+          <strong aria-label="Aetherloom" id="dot-title"></strong>
+          <div class="gestures"><span><b>MOVE</b>拨动光点</span><span><b>HOLD</b>散开</span><span><b>RELEASE</b>重组</span></div>
+        </div>
+      </section>
+      <section class="login-form-area" aria-labelledby="login-title">
+        <div class="login-card">
+          <span class="live-kicker"><i></i>CONTROL CENTER</span>
+          <h1 id="login-title">欢迎回来</h1>
+          <p class="muted login-subtitle">使用服务器软件账号，继续管理你的世界。</p>
+          <form id="login">
+            <div class="field"><label for="username">软件账号</label><input id="username" autocomplete="username" placeholder="输入软件账号" required maxlength="32"></div>
+            <div class="field"><label for="password">登录密码</label><div class="password-field">
+              <input id="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required maxlength="1024">
+              <button type="button" id="toggle-password" aria-label="显示密码">显示</button>
+            </div></div>
+            <div id="panel-login-error" class="panel-login-error" role="alert" hidden></div>
+            <button class="primary login-submit" type="submit"><span>登录控制中心</span><span aria-hidden="true">→</span></button>
+          </form>
+          <button type="button" class="signup-link" id="signup-open">注册软件账号</button>
+        </div>
+      </section>
     </main>
+    <footer class="login-footer"><span>AETHERLOOM &nbsp;/&nbsp; 1.5.0</span><span data-icp></span></footer>
   </div>
 
   <div id="workspace" class="app-shell" hidden>
     <header class="app-header">
       <a class="brand" href="./" aria-label="Aetherloom 控制中心"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a>
       <nav class="primary-nav" aria-label="主导航"><button type="button" class="nav-item active" data-view="overview">概览</button><button type="button" class="nav-item" data-view="instances">共享房间</button><button type="button" class="nav-item" data-view="streams">会话流</button><button type="button" class="nav-item" data-view="accounts">账号</button></nav>
-      <div class="header-actions"><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select><span class="connection"><span class="dot"></span><span>已连接</span></span><button type="button" class="header-icon" data-view="preferences" aria-label="打开设置" title="设置">⚙</button><div class="account-menu"><button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button><div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></div>
+      <div class="header-actions"><button id="jump" type="button" aria-label="快速导航"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><kbd>Ctrl K</kbd></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select><span class="connection"><span class="dot"></span><span>已连接</span></span><button type="button" class="header-icon" data-view="preferences" aria-label="打开设置" title="设置">⚙</button><div class="account-menu"><button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button><div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></div>
       <span id="breadcrumb" class="sr-only">服务器概况</span>
     </header>
 
     <main class="main-area">
-      <section id="view-overview" class="view" aria-labelledby="overview-title"><div class="overview-hero reveal"><div><span class="live-kicker"><i></i>SERVER OVERVIEW</span><h1 id="overview-title">一切尽在掌握。</h1><p>资源、世界与旅人，清晰可见。</p></div><div class="hero-status"><span class="status-dot"></span>服务运行正常</div><canvas class="point-field" aria-hidden="true"></canvas></div><div id="metrics" class="metric-grid"></div><div class="overview-grid"><section class="surface resource-card reveal"><div class="section-heading"><div><span class="section-index">RESOURCE / LIVE</span><h2>服务器资源</h2></div><span class="badge">实时快照</span></div><div class="resource-item"><div class="resource-line"><span>磁盘使用</span><strong id="disk-label">—</strong></div><progress id="disk-progress" max="100" value="0" aria-label="磁盘使用率"></progress></div><div class="resource-item"><div class="resource-line"><span>物理内存使用</span><strong id="memory-label">—</strong></div><progress id="memory-progress" max="100" value="0" aria-label="内存使用率"></progress></div><div class="resource-bottom"><div><span>CPU 核心</span><strong id="cpu-count">—</strong><small>PROCESSORS</small></div><div><span>系统负载</span><strong id="load-average">—</strong><small>1 MIN AVERAGE</small></div></div><p class="resource-note">内存为宿主机指标；负载为最近 1 分钟平均值。</p></section><section class="surface quick-actions reveal"><div class="section-heading"><div><span class="section-index">QUICK ACTIONS</span><h2>接下来做什么？</h2></div></div><button type="button" data-view="instances"><span class="quick-icon">▦</span><span><strong>查看共享房间</strong><small>Host、状态与恢复审批</small></span><span>→</span></button><button type="button" data-view="streams"><span class="quick-icon">⌁</span><span><strong>检查会话流</strong><small>连接路径与实时状态</small></span><span>→</span></button><button type="button" data-view="accounts"><span class="quick-icon mint">◎</span><span><strong>邀请一位旅人</strong><small>创建独立的软件账号</small></span><span>→</span></button><div class="quick-settings"><span>ⓘ</span><p>服务版本、连接信息与界面偏好已移至右上角设置。</p></div></section></div></section>
+      <section id="view-overview" class="view" aria-labelledby="overview-title"><div class="overview-hero reveal"><div><span class="live-kicker"><i></i>SERVER OVERVIEW</span><h1 id="overview-title">服务器概况</h1><p>资源、世界与旅人，清晰可见。</p></div><div class="hero-status"><span class="status-dot"></span>服务运行正常</div><canvas class="point-field" aria-hidden="true"></canvas></div><div id="metrics" class="metric-grid"></div><div class="overview-grid"><section class="surface resource-card reveal"><div class="section-heading"><div><span class="section-index">RESOURCE / LIVE</span><h2>服务器资源</h2></div><span class="badge">实时快照</span></div><div class="resource-item"><div class="resource-line"><span>磁盘使用</span><strong id="disk-label">—</strong></div><progress id="disk-progress" max="100" value="0" aria-label="磁盘使用率"></progress></div><div class="resource-item"><div class="resource-line"><span>物理内存使用</span><strong id="memory-label">—</strong></div><progress id="memory-progress" max="100" value="0" aria-label="内存使用率"></progress></div><div class="resource-bottom"><div><span>CPU 核心</span><strong id="cpu-count">—</strong><small>PROCESSORS</small></div><div><span>系统负载</span><strong id="load-average">—</strong><small>1 MIN AVERAGE</small></div></div><p class="resource-note">内存为宿主机指标；负载为最近 1 分钟平均值。</p></section><section class="surface quick-actions reveal"><div class="section-heading"><div><span class="section-index">QUICK ACTIONS</span><h2>快速导航</h2></div></div><button type="button" data-view="instances"><span class="quick-icon">▦</span><span><strong>查看共享房间</strong><small>Host、状态与恢复审批</small></span><span>→</span></button><button type="button" data-view="streams"><span class="quick-icon">⌁</span><span><strong>检查会话流</strong><small>连接路径与实时状态</small></span><span>→</span></button><button type="button" data-view="accounts"><span class="quick-icon mint">◎</span><span><strong>邀请一位旅人</strong><small>创建独立的软件账号</small></span><span>→</span></button><div class="quick-settings"><span>ⓘ</span><p>服务版本、连接信息与界面偏好已移至右上角设置。</p></div></section></div></section>
 
       <section id="view-instances" class="view" hidden aria-labelledby="instances-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>SHARED ROOMS</span><h1 id="instances-title">共享房间</h1><p>查看房间状态、当前 Host 和恢复候选。</p></div><span class="count-badge badge accent" id="room-count">0 个实例</span></div><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ROOM DIRECTORY</span><h2>世界目录</h2></div></div><div class="table-wrap"><table><thead><tr><th>共享房间</th><th>游戏环境</th><th>所有者</th><th>当前 Host</th><th>状态</th><th>代次</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div></section></section>
 
@@ -48,7 +77,7 @@
 
       <section id="view-accounts" class="view" hidden aria-labelledby="accounts-title">
         <div class="page-heading reveal">
-          <div><h1 id="accounts-title">账号管理</h1><p>管理账号、权限和封禁期限。</p></div>
+          <div><span class="live-kicker"><i></i>DIRECTORY</span><h1 id="accounts-title">账号管理</h1><p>管理账号、权限和封禁期限。</p></div>
           <span class="count-badge badge accent" id="account-count" hidden></span>
         </div>
         <div id="accounts-grid" class="accounts-grid">
@@ -112,7 +141,11 @@
         </div>
       </section>
     </main>
-    <footer class="workspace-footer"><span>AETHERLOOM / 1.4.3</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.5.0</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>
+  <dialog id="launcher" aria-label="快速导航">
+    <input type="search" autocomplete="off" placeholder="搜索页面" aria-label="搜索页面">
+    <div class="launch-list"></div>
+  </dialog>
   <div id="message" class="toast" role="status" aria-live="polite" hidden></div>
 </body></html>

@@ -470,6 +470,8 @@ async function refresh(){
 function showView(name){
  if(name==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden")name="overview";
  if(name==="preferences")el("appearance-slot").append(el("appearance"));
+ accountMenu(false);
+ window.scrollTo(0,0);
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
  document.querySelectorAll("[data-view]").forEach(b=>{const active=b.dataset.view===name;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
  if(name==="accounts")refreshInvites().catch(e=>message(e.message,true));
@@ -836,3 +838,79 @@ document.addEventListener("focusin",event=>{
 document.querySelectorAll(".language-switch").forEach(select=>{
  select.onchange=()=>{window.AetherloomI18n.remember(select.value);location.reload();};
 });
+
+
+// Dot lettering shares the same grid at every resolution, without a font download.
+;(() => {
+ const glyphs={
+  A:[14,17,17,31,17,17,17],E:[31,16,16,30,16,16,31],T:[31,4,4,4,4,4,4],
+  H:[17,17,17,31,17,17,17],R:[30,17,17,30,20,18,17],L:[16,16,16,16,16,16,31],
+  O:[14,17,17,17,17,17,14],M:[17,27,21,21,17,17,17]
+ };
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 59 7');
+ [...'AETHERLOOM'].forEach((letter,x)=>glyphs[letter].forEach((mask,y)=>{
+  for(let col=0;col<5;col++)if(mask&(16>>col)){
+   const dot=document.createElementNS(svg.namespaceURI,'circle');
+   dot.setAttribute('cx',6*x+col+.5);dot.setAttribute('cy',y+.5);dot.setAttribute('r',.375);
+   dot.setAttribute('fill','currentColor');svg.append(dot);
+  }
+ }));
+ el('dot-title').append(svg);
+
+ const nav=el('launcher'),search=nav.querySelector('input'),list=nav.querySelector('.launch-list');
+ const actions={overview:'服务器概况',instances:'共享房间',streams:'会话流',accounts:'账号管理',profile:'用户中心',preferences:'设置',settings:'面板设置'};
+ const available=name=>!!document.querySelector('[data-view="'+name+'"]:not([hidden])');
+ function filter(){
+  list.replaceChildren();
+  const query=search.value.trim().toLowerCase();
+  for(const [name,title] of Object.entries(actions)){
+   if(!available(name)||![t(title),name,title].some(s=>s.toLowerCase().includes(query)))continue;
+   const item=element('button','',t(title));
+   item.onclick=()=>{
+    nav.close();
+    if(available(name))showView(name);
+   };
+   list.append(item);
+  }
+  if(!list.childElementCount)list.append(element('p','muted',t('没有匹配的页面')));
+ }
+ function launch(){
+  if(!token||el('workspace').hidden||document.querySelector('dialog[open]'))return;
+  search.value='';filter();nav.showModal();search.focus();
+ }
+ el('jump').onclick=launch;
+ search.oninput=filter;
+ nav.addEventListener('click',e=>{if(e.target!==nav)return;
+  const b=nav.getBoundingClientRect();
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)nav.close();
+ });
+ nav.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(e.key==='Enter'&&e.target===search){e.preventDefault();list.querySelector('button')?.click()}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();
+   const items=[search,...list.querySelectorAll('button')];
+   items[(items.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();
+  }
+ });
+ document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!el('workspace').hidden){
+   e.preventDefault();if(nav.open)nav.close();else launch();
+  }
+ });
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ document.addEventListener('pointermove',e=>{
+  if(reduced.matches||e.pointerType==='touch')return;
+  const card=e.target.closest('.surface,.metric,.quick-actions>button,.login-submit');
+  if(!card)return;
+  const box=card.getBoundingClientRect();
+  card.style.setProperty('--px',e.clientX-box.left+'px');
+  card.style.setProperty('--py',e.clientY-box.top+'px');
+ });
+ document.addEventListener('pointerdown',e=>{
+  const button=e.target.closest('button:enabled');
+  if(!button||reduced.matches||!button.animate)return;
+  button.animate([{scale:'1'},{scale:'.958',offset:.32},{scale:'1.012',offset:.75},{scale:'1'}],{duration:265,easing:'ease-out'});
+ });
+})();

@@ -19,6 +19,7 @@ class PanelTests(unittest.TestCase):
                 self.assertIn("frame-ancestors 'none'",page.headers['content-security-policy'])
                 self.assertEqual(c.get('/panel.js').status_code,200)
                 self.assertEqual(c.get('/panel.css').status_code,200)
+                self.assertEqual(c.get('/mark.ico').content[:4],b'\x00\x00\x01\x00')
                 self.assertEqual(c.get('/avatar-root.png').status_code,200)
                 self.assertEqual(c.get('/docs').status_code,404)
                 self.assertEqual(c.get('/openapi.json').status_code,404)
