@@ -48,8 +48,23 @@ class FrontendLayoutContractTests(unittest.TestCase):
             self.assertIn(f'id="view-{view}"', html)
         self.assertIn('id="appearance-slot"', html)
         script = (ASSETS / "panel" / "panel.js").read_text(encoding="utf-8")
-        self.assertIn('el("appearance-slot").append(el("appearance"))', script)
+        self.assertEqual(html.count('class="theme-rail" role="switch"'), 2)
+        self.assertIn('id="theme-mode"', html)
+        self.assertIn('localStorage.getItem("appearance") || "dark"', script)
+        self.assertNotIn('append(el("appearance"))', script)
         self.assertIn('preferences:t("设置")', script)
+
+    def test_panel_motion_and_form_geometry(self):
+        css = (ASSETS / "panel/panel.css").read_text(encoding="utf-8")
+        self.assertNotIn("cursor:crosshair", css)
+        self.assertIn("select::picker(select)", css)
+        gate = (ASSETS / "desktop_ui/continuum.css").read_text(encoding="utf-8")
+        self.assertRegex(gate, r"\.cx-gate input\[role=switch\]\{[^}]*min-height:0")
+        source = (ASSETS / "panel/particle-block.js").read_text(encoding="utf-8")
+        self.assertNotIn("createRadialGradient(px,py", source)
+        self.assertIn("HOST RELAY", source)
+        self.assertIn("ripples.shift()", source)
+        self.assertIn("lostpointercapture", source)
 
     def test_identity_and_field_controls(self):
         panel = ASSETS / "panel"

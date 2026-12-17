@@ -144,6 +144,7 @@ function rows(id,data,keys){
 
 function dialog(title,fields,submit){
  const d=document.createElement('dialog'),form=document.createElement('form'),h=document.createElement('h2');h.textContent=title;form.append(h);
+ form.className='edit-fields';
  const inputs={};for(const field of fields){const label=document.createElement('label');label.textContent=field.label;
  const input=document.createElement(field.options?'select':'input');input.name=field.key;
  if(field.options)for(const value of field.options){const option=document.createElement('option');option.value=value;option.textContent=value;input.append(option);}
@@ -153,7 +154,7 @@ function dialog(title,fields,submit){
  const actions=document.createElement('div');actions.className='dialog-actions';const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent=t('取消');cancel.onclick=()=>d.close();
  const save=document.createElement('button');save.type='submit';save.className='primary';save.textContent=t('确认');actions.append(cancel,save);form.append(actions);
  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await submit(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));d.close();await refresh();message(t('操作已完成'));}catch(e){error.textContent=e.message;}finally{save.disabled=false;}};
- d.addEventListener('close',()=>d.remove());d.append(form);document.body.append(d);d.showModal();
+ d.addEventListener('close',()=>d.remove());d.append(form);document.body.append(d);d.showModal();return form;
 }
 function confirmAction(text,action){dialog(text,[],action);}
 function banExpiry(timestamp){
@@ -370,8 +371,8 @@ async function roomDialog(item){try{
  {key:'environment',label:t('游戏环境（版本和加载器）'),value:item.environment||'',required:true},
  {key:'mode',label:t('连接策略'),value:item.mode||'AUTO',options:['AUTO','RELAY','DIRECT']}];
  if(canTransfer)fields.push({key:'owner',label:t('所有者账号'),value:item.owner,options:options.map(account=>account.name),required:true});
- dialog(t('管理共享房间'),fields,body=>api('rooms/'+item.id,body,'PATCH'));
- const form=document.querySelector('dialog:last-of-type form'),rules=element('button','secondary',Loom.tr('房间预设|Host rules|ルーム設定'));
+ const form=dialog(t('管理共享房间'),fields,body=>api('rooms/'+item.id,body,'PATCH'));
+ const rules=element('button','secondary',Loom.tr('房间预设|Host rules|ルーム設定'));
  rules.type='button';rules.onclick=()=>Loom.manage(item);
  form.insertBefore(rules,form.querySelector('.dialog-error'));}catch(e){message(e.message,true);}}
 function personRow(name, current, choices, update, profile){
@@ -469,7 +470,6 @@ async function refresh(){
 }
 function showView(name){
  if(name==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden")name="overview";
- if(name==="preferences")el("appearance-slot").append(el("appearance"));
  accountMenu(false);
  window.scrollTo(0,0);
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
@@ -781,7 +781,8 @@ async function autoRefresh(){
 setTimeout(autoRefresh,5000);
 
 ;(() => {
-  const control = document.getElementById("appearance");
+  const control = el("theme-mode");
+  const rails = document.querySelectorAll(".theme-rail");
   const system = matchMedia("(prefers-color-scheme: dark)");
   const modes = ["system","light","dark"];
   const labels = {system:t("跟随系统"),light:t("亮色"),dark:t("暗色")};
@@ -789,12 +790,21 @@ setTimeout(autoRefresh,5000);
   function paint() {
     document.documentElement.dataset.theme = mode === "system" ? (system.matches ? "dark" : "light") : mode;
     control.textContent = labels[mode];
+    const dark = document.documentElement.dataset.theme === "dark";
+    for(const rail of rails){
+      rail.setAttribute("aria-checked",String(dark));
+      rail.setAttribute("aria-label",labels.dark);
+      rail.title = dark ? labels.light : labels.dark;
+    }
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#0b0b0c" : "#faf9f5";
   }
-  control.addEventListener("click", () => {
-    mode = modes[(modes.indexOf(mode)+1)%3];
+  function choose(next){
+    mode = next;
     localStorage.setItem("appearance",mode);
     paint();
-  });
+  }
+  control.onclick = () => choose(modes[(modes.indexOf(mode)+1)%3]);
+  for(const rail of rails)rail.onclick = () => choose(document.documentElement.dataset.theme==="dark"?"light":"dark");
   system.addEventListener("change",paint);
   paint();
 })();

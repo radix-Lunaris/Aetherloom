@@ -15,8 +15,11 @@
     <header class="login-header">
       <a class="brand" href="./" aria-label="Aetherloom 首页"><img class="brand-mark" src="mark.png" alt=""><strong>Aetherloom</strong></a>
       <button id="motion" type="button" aria-pressed="true"><i></i><span>暂停动效</span></button>
-      <button id="appearance" type="button" aria-label="切换界面主题"></button>
       <select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select>
+      <button type="button" id="appearance" class="theme-rail" role="switch" aria-checked="true" aria-label="暗色">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9.3 9.3 0 0 1 10 3 9.3 9.3 0 1 0 21 14Z"/></svg>
+      </button>
     </header>
     <main class="login-main">
       <section class="world-stage">
@@ -45,14 +48,17 @@
         </div>
       </section>
     </main>
-    <footer class="login-footer"><span>AETHERLOOM &nbsp;/&nbsp; 1.5.0</span><span data-icp></span></footer>
+    <footer class="login-footer"><span>AETHERLOOM &nbsp;/&nbsp; 1.5.1</span><span data-icp></span></footer>
   </div>
 
   <div id="workspace" class="app-shell" hidden>
     <header class="app-header">
       <a class="brand" href="./" aria-label="Aetherloom 控制中心"><img class="brand-mark" src="mark.png" alt=""><span><strong>Aetherloom</strong><small>CONTROL CENTER</small></span></a>
       <nav class="primary-nav" aria-label="主导航"><button type="button" class="nav-item active" data-view="overview">概览</button><button type="button" class="nav-item" data-view="instances">共享房间</button><button type="button" class="nav-item" data-view="streams">会话流</button><button type="button" class="nav-item" data-view="accounts">账号</button></nav>
-      <div class="header-actions"><button id="jump" type="button" aria-label="快速导航"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><kbd>Ctrl K</kbd></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select><span class="connection"><span class="dot"></span><span>已连接</span></span><button type="button" class="header-icon" data-view="preferences" aria-label="打开设置" title="设置">⚙</button><div class="account-menu"><button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button><div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></div>
+      <div class="header-actions"><button id="jump" type="button" aria-label="快速导航"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><kbd>Ctrl K</kbd></button><select class="language-switch" aria-label="Language"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select><button type="button" id="console-theme" class="theme-rail" role="switch" aria-checked="true" aria-label="暗色">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9.3 9.3 0 0 1 10 3 9.3 9.3 0 1 0 21 14Z"/></svg>
+      </button><span class="connection"><span class="dot"></span><span>已连接</span></span><button type="button" class="header-icon" data-view="preferences" aria-label="打开设置" title="设置">⚙</button><div class="account-menu"><button type="button" id="account-toggle" aria-label="用户菜单" aria-expanded="false"><span class="avatar" id="actor-initial"></span><strong id="actor"></strong></button><div class="account-pop" hidden><small id="actor-role"></small><button type="button" id="open-center">用户中心</button><button type="button" id="logout">退出登录</button></div></div></div>
       <span id="breadcrumb" class="sr-only">服务器概况</span>
     </header>
 
@@ -63,7 +69,7 @@
 
       <section id="view-streams" class="view" hidden aria-labelledby="streams-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>LIVE STREAMS</span><h1 id="streams-title">会话流</h1><p>查看每个连接的通道与实际路径。</p></div></div><div class="surface table-surface reveal"><div class="table-heading"><input id="stream-filter" class="input" placeholder="筛选房间、玩家、路径或阶段" aria-label="筛选会话流"></div><div class="table-wrap"><table><thead><tr><th>房间</th><th>Host</th><th>玩家</th><th>代次</th><th>通道</th><th>实际路径</th><th>操作</th></tr></thead><tbody id="streams"></tbody></table></div></div></section>
 
-      <section id="view-preferences" class="view" hidden aria-labelledby="preferences-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PREFERENCES</span><h1 id="preferences-title">设置</h1><p>界面偏好、服务信息与面板管理。</p></div></div><div class="settings-grid"><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">INTERFACE</span><h2>界面偏好</h2></div></div><div class="preference-row"><div><strong>界面主题</strong><p>跟随系统，或固定亮色、暗色。</p></div><div id="appearance-slot"></div></div><div class="preference-row"><div><strong>当前账号</strong><p>管理个人资料、头像与登录密码。</p></div><button class="secondary" type="button" data-view="profile">进入用户中心 →</button></div></section><section class="surface service-card reveal"><div class="section-heading"><div><span class="section-index">SERVICE</span><h2>服务信息</h2></div><span class="badge success"><span class="status-dot"></span>运行中</span></div><dl><div><dt>控制服务</dt><dd>Aetherloom API</dd></div><div><dt>版本</dt><dd id="service-version">—</dd></div><div><dt>连接方式</dt><dd>HTTPS</dd></div><div><dt>最后刷新</dt><dd id="updated">—</dd></div></dl></section><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">ADMINISTRATION</span><h2>面板管理</h2></div></div><p class="muted">配置 HTTPS 入口、安全路径、会话有效期与页面授权。</p><button class="secondary" type="button" data-view="settings" hidden>打开面板设置 →</button></section></div></section>
+      <section id="view-preferences" class="view" hidden aria-labelledby="preferences-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PREFERENCES</span><h1 id="preferences-title">设置</h1><p>界面偏好、服务信息与面板管理。</p></div></div><div class="settings-grid"><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">INTERFACE</span><h2>界面偏好</h2></div></div><div class="preference-row"><div><strong>界面主题</strong><p>跟随系统，或固定亮色、暗色。</p></div><div id="appearance-slot"><button id="theme-mode" type="button"></button></div></div><div class="preference-row"><div><strong>当前账号</strong><p>管理个人资料、头像与登录密码。</p></div><button class="secondary" type="button" data-view="profile">进入用户中心 →</button></div></section><section class="surface service-card reveal"><div class="section-heading"><div><span class="section-index">SERVICE</span><h2>服务信息</h2></div><span class="badge success"><span class="status-dot"></span>运行中</span></div><dl><div><dt>控制服务</dt><dd>Aetherloom API</dd></div><div><dt>版本</dt><dd id="service-version">—</dd></div><div><dt>连接方式</dt><dd>HTTPS</dd></div><div><dt>最后刷新</dt><dd id="updated">—</dd></div></dl></section><section class="surface preference-card reveal"><div class="section-heading"><div><span class="section-index">ADMINISTRATION</span><h2>面板管理</h2></div></div><p class="muted">配置 HTTPS 入口、安全路径、会话有效期与页面授权。</p><button class="secondary" type="button" data-view="settings" hidden>打开面板设置 →</button></section></div></section>
 
       <section id="view-settings" class="view" hidden aria-labelledby="settings-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>PANEL SETTINGS</span><h1 id="settings-title">面板设置</h1><p>HTTPS 入口、会话和页面授权。</p></div></div><div class="settings-grid"><form id="panel-entry" class="surface create-card reveal"><h2>HTTPS 入口</h2><div class="field"><label for="panel-address">监听地址</label><input id="panel-address" required></div><div class="field"><label for="panel-domain">HTTPS 域名</label><input id="panel-domain" required></div><div class="field"><label for="panel-port">监听端口</label><input type="number" min="1024" max="65535" id="panel-port" required></div><div class="field"><label for="panel-path">安全路径</label><input id="panel-path" pattern="[a-zA-Z0-9]{16}" maxlength="16" required></div><div class="field"><label for="panel-icp">ICP备案号</label><input id="panel-icp" maxlength="80"></div><div class="field"><label for="panel-session_seconds">网页登录有效时长（秒）</label><input type="number" id="panel-session_seconds" min="1" max="2592000" required></div><button class="primary" type="submit">保存并重启面板</button></form><section id="panel-grants" class="surface create-card reveal" hidden><h2>页面授权</h2><div id="grant-rows"></div></section></div></section>
 
@@ -141,7 +147,7 @@
         </div>
       </section>
     </main>
-    <footer class="workspace-footer"><span>AETHERLOOM / 1.5.0</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.5.1</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>
   <dialog id="launcher" aria-label="快速导航">
     <input type="search" autocomplete="off" placeholder="搜索页面" aria-label="搜索页面">

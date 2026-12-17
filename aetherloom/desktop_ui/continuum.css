@@ -89,7 +89,7 @@ body:has(#cx-wait:not([hidden])) .main-area{padding-bottom:144px}
 .room-actions:has(.cx-play){justify-content:flex-end;gap:10px}
 .room-actions .cx-play{margin-left:auto}
 
-.cx-gate input[role=switch]{appearance:none;width:48px;height:27px;flex-shrink:0;border-radius:20px;background:var(--muted);border:0;cursor:pointer;padding:3px;transition:background .2s}
-.cx-gate input[role=switch]:before{content:"";display:block;width:21px;height:21px;border-radius:50%;background:white;transition:transform .2s}
+.cx-gate input[role=switch]{appearance:none;box-sizing:border-box;width:48px;height:27px;min-height:0;margin:0;flex:none;border-radius:20px;background:var(--muted);border:0;cursor:pointer;padding:3px;transition:background .2s}
+.cx-gate input[role=switch]:before{content:"";display:block;width:21px;height:21px;border-radius:50%;background:white;box-shadow:0 1px 4px #0003;transition:transform .22s cubic-bezier(.2,.7,.2,1)}
 .cx-gate input[role=switch]:checked{background:var(--accent)}
 .cx-gate input[role=switch]:checked:before{transform:translateX(21px)}
