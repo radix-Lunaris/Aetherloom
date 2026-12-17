@@ -39,8 +39,13 @@ jobs:
       - if: runner.os == 'Windows'
         run: python scripts/smoke_desktop.py
       - if: runner.os == 'Windows'
+        name: Verify WebView2 startup, rendering and both first-close choices
+        timeout-minutes: 5
         shell: pwsh
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-gpu
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $env:AETHERLOOM_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'aetherloom-native-smoke'
           python desktop.py --smoke-test
           python scripts/smoke_native.py

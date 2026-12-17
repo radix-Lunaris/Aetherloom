@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
  passed=[]
  def check():
   try:
-   assert w.events.loaded.wait(15)
+   assert w.events.loaded.wait(60)
    cx.tray(d)
    assert d.tray
    w.destroy()

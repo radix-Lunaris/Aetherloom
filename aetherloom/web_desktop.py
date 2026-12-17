@@ -1146,7 +1146,7 @@ def main():
             controller._restore()
             return
         try:
-            if not window.events.loaded.wait(15):
+            if not window.events.loaded.wait(60):
                 raise RuntimeError("WebView2 did not load the launcher")
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
@@ -1155,6 +1155,9 @@ def main():
                     return
                 time.sleep(.1)
         finally:
+            # Smoke tests own no game or tray. Do not dispatch a second close
+            # from FormClosing when WebView2 itself has failed to initialise.
+            controller.quitting=True
             window.destroy()
     try:
         webview.start(start,gui="edgechromium",private_mode=True)
