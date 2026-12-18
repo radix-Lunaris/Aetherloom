@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from aetherloom.store import Authority
-from aetherloom.maintenance import collect
+from aetherloom.maintenance import collect,prune_orphan_versions,purge_expired_rooms
 
 
 class StorageMaintenanceTests(unittest.TestCase):
@@ -39,6 +39,27 @@ class StorageMaintenanceTests(unittest.TestCase):
         collect(self.store,grace=0);self.assertTrue(self.exists(shared))
         with self.store.connect() as c:c.execute("DELETE FROM rooms WHERE id=?",(other,))
         collect(self.store,grace=0);self.assertFalse(self.exists(shared))
+    def test_preremove_holds_world_for_twelve_hours_then_reclaims_its_blocks(self):
+        _,digest=self.publish(self.room,b"pending removal")
+        deadline=self.now+12*60*60
+        with self.store.connect() as c:c.execute("UPDATE rooms SET preremove_until=? WHERE id=?",(deadline,self.room))
+        self.now=deadline-1
+        self.assertEqual(purge_expired_rooms(self.store,now=self.now)["rooms"],0)
+        self.assertTrue(self.exists(digest))
+        self.now=deadline
+        result=purge_expired_rooms(self.store,now=self.now)
+        self.assertEqual(result["rooms"],1)
+        self.assertEqual(result["bytes_freed"],len(b"pending removal"))
+        self.assertFalse(self.exists(digest))
+        with self.store.connect() as c:
+            self.assertIsNone(c.execute("SELECT id FROM rooms WHERE id=?",(self.room,)).fetchone())
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM versions WHERE room=?",(self.room,)).fetchone()[0],0)
+    def test_orphaned_legacy_room_versions_are_pruned_and_reclaimed(self):
+        _,digest=self.publish(self.room,b"legacy orphan")
+        with self.store.connect() as c:c.execute("DELETE FROM rooms WHERE id=?",(self.room,))
+        result=prune_orphan_versions(self.store)
+        self.assertEqual(result["rooms"],1)
+        self.assertFalse(self.exists(digest))
     def test_active_host_and_recovery_upload_block_gc(self):
         digest=self.store.put_blob(b"orphan")
         lease=self.store.claim(self.room,"owner")

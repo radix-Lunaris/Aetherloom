@@ -778,6 +778,11 @@ public final class Agent {
             System.out.println("AETHERLOOM_AGENT_OFFLINE_CONFIGURATION_IDENTITY_ALIGNED");
         }
         if(!expected.equals(call(player,"getUUID")))throw new IllegalStateException("Actual player UUID differs from managed identity");
+        if(Boolean.parseBoolean(config.getProperty("skins"))) {
+            Object profile=call(player,"getGameProfile");
+            Object textured=withSkin(resolveProfile(profile,expected));
+            if(textured!=profile)replaceProfileField(player,"gameProfile",profile,textured);
+        }
     }
     static void replaceProfileField(Object instance,String name,Object previous,Object replacement) throws Exception {
         for(Class<?> owner=instance.getClass();owner!=null;owner=owner.getSuperclass()) {

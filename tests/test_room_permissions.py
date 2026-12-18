@@ -45,4 +45,5 @@ class RoomPermissionsTests(unittest.TestCase):
                 self.assertEqual(client.patch(base,headers=web_admin,json={"mode":"DIRECT"}).status_code,200)
                 self.assertEqual(client.patch(base,headers=owner,json={"owner":"member"}).status_code,403)
                 self.assertEqual(client.patch(base,headers=owner,json={"owner":"peer"}).status_code,200)
-                self.assertEqual(client.delete(base,headers=staff).status_code,200)
+                self.assertEqual(client.delete(base,headers=staff).status_code,403)
+                self.assertEqual(client.delete(base,headers=admin).status_code,200)

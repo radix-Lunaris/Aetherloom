@@ -54,7 +54,15 @@ def describe(root, version):
         if len(parts) < 3: continue
         if parts[:2] == ['net.minecraftforge','forge']:
             loader = 'forge'
-            loader_version = parts[2].partition('-')[2] or parts[2]
+            # Forge publishes both game-version-prefixed coordinates
+            # (1.20.1-47.4.22) and loader-only coordinates (47.4.22).
+            # Some installers append a classifier after the loader version.
+            coordinate_version = parts[2]
+            game_prefix = minecraft + '-'
+            if coordinate_version.startswith(game_prefix):
+                coordinate_version = coordinate_version[len(game_prefix):]
+            versions = re.findall(r'(?<!\d)(\d+(?:\.\d+){1,3})(?!\d)', coordinate_version)
+            loader_version = versions[-1] if versions else coordinate_version
         elif parts[:2] == ['net.fabricmc','fabric-loader']:
             loader, loader_version = 'fabric', parts[2]
         elif parts[:2] == ['net.neoforged','neoforge']:
@@ -65,6 +73,15 @@ def describe(root, version):
         loader,loader_version='neoforge',flag('--fml.neoForgeVersion')
     if any(lib.get('name','').startswith('org.quiltmc:quilt-loader:') for lib in data.get('libraries',[])):
         loader='quilt';loader_version=next(lib['name'].split(':')[2] for lib in data['libraries'] if lib.get('name','').startswith('org.quiltmc:quilt-loader:'))
+    # Some exported Forge profiles omit Forge's Maven coordinate and version
+    # flags while retaining the Forge bootstrap class or profile name.
+    if loader == 'vanilla':
+        main_class = str(data.get('mainClass', ''))
+        profile_name = str(data.get('id', version))
+        if 'forge' in main_class.casefold() or re.search(r'(?:^|[-_ ])forge(?:[-_ ]|$)', profile_name, re.I):
+            loader = 'forge'
+            match = re.search(r'forge[-_ ]*(?:\d+(?:\.\d+){1,2}[-_ ])?(\d+(?:\.\d+){1,3})', profile_name, re.I)
+            loader_version = flag('--fml.forgeVersion') or (match.group(1) if match else '')
     return {'minecraft': str(minecraft), 'loader': loader, 'loader_version': loader_version}
 
 

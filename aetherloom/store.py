@@ -25,7 +25,8 @@ class Authority:
             c.executescript("""
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, owner TEXT, epoch INTEGER DEFAULT 0,
- head TEXT, token TEXT, host TEXT, expires REAL DEFAULT 0, state TEXT DEFAULT 'idle');
+ head TEXT, token TEXT, host TEXT, expires REAL DEFAULT 0, state TEXT DEFAULT 'idle',
+ preremove_at REAL, preremove_by TEXT, preremove_until REAL);
 CREATE TABLE IF NOT EXISTS launch_reservations(room TEXT PRIMARY KEY, actor TEXT, token TEXT, expires REAL);
 CREATE TABLE IF NOT EXISTS managers(room TEXT, actor TEXT, PRIMARY KEY(room,actor));
 CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, room TEXT, parent TEXT, manifest TEXT,
@@ -51,9 +52,11 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
         """Hold the next Host slot without changing the world or interrupted lease."""
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            r = c.execute("SELECT head,token,expires,state FROM rooms WHERE id=?", (room,)).fetchone()
+            r = c.execute("SELECT head,token,expires,state,preremove_until FROM rooms WHERE id=?", (room,)).fetchone()
             if not r:
                 raise KeyError(room)
+            if r["preremove_until"]:
+                raise Conflict("World is pending permanent deletion")
             if not r["head"]:
                 raise Conflict("此房间尚未发布权威存档")
             now = self.clock()
@@ -82,6 +85,8 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
             r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
             if not r:
                 raise KeyError(room)
+            if r["preremove_until"]:
+                raise Conflict("World is pending permanent deletion")
             if r["token"] and r["expires"] > self.clock():
                 raise Conflict("World is occupied")
             hold = c.execute("SELECT actor,token,expires FROM launch_reservations WHERE room=?", (room,)).fetchone()
@@ -108,6 +113,8 @@ CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, acto
         r = c.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
         if not r or r["host"] != actor or not secrets.compare_digest(r["token"] or "", token) or r["epoch"] != epoch or r["expires"] <= self.clock():
             raise Conflict("Expired or superseded host lease")
+        if r["preremove_until"]:
+            raise Conflict("World is pending permanent deletion")
         return r
 
     def renew(self, room, actor, token, epoch, *, until=None):

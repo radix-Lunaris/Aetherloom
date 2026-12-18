@@ -4,6 +4,16 @@ let token="", role="", messageTimer, refreshing=false, refreshFailures=0, signin
 let panelAccess=null;
 const rowCache=new Map();
 const el=id=>document.getElementById(id);
+function updatePreremoveClocks(){
+ const now=Date.now()/1000;
+ document.querySelectorAll("[data-preremove-until]").forEach(node=>{
+  const seconds=Math.max(0,Math.floor(Number(node.dataset.preremoveUntil)-now));
+  const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600),minutes=Math.floor(seconds%3600/60),secs=seconds%60;
+  node.textContent=days?t("{d}天 {h}小时").replace("{d}",days).replace("{h}",hours):t("{h}小时 {m}分 {s}秒").replace("{h}",hours).replace("{m}",String(minutes).padStart(2,"0")).replace("{s}",String(secs).padStart(2,"0"));
+  node.classList.toggle("safe",seconds>8*3600);node.classList.toggle("warning",seconds<=8*3600&&seconds>2*3600);node.classList.toggle("urgent",seconds<=2*3600);
+ });
+}
+if(!window.preremoveClockTimer)window.preremoveClockTimer=setInterval(updatePreremoveClocks,1000);
 function message(text,error=false){
  if(signingOut)return;
  const node=el("message");node.textContent=text;node.classList.toggle("error",error);node.hidden=false;
@@ -65,7 +75,8 @@ function rows(id,data,keys){
  const title=document.createElement("strong"),hint=document.createElement("span");title.textContent=id==="streams"?t("暂无匹配的连接流"):id==="rooms"?t("还没有实例记录"):t("暂无账号");
  hint.textContent=id==="streams"?"":id==="rooms"?t("从客户端创建实例后，可以在这里查看。"):t("创建第一个软件账号后，它会出现在这里。");td.append(title,hint);tr.append(td);target.append(tr);return;}
  for(const item of data){
- const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role,directoryAccess]:item),old=cache.get(identity);
+ const stable={...item};delete stable.preremove_remaining;
+ const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role,directoryAccess]:stable),old=cache.get(identity);
  if(old&&old.signature===signature)continue;
  const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");let value=item[key];
  if(id==="users"&&key==="name"){
@@ -97,6 +108,9 @@ function rows(id,data,keys){
   const invitation=/^由【(.+)】授权$/u.exec(value||"");
   const creator=invitation?t("由【{name}】授权").replace("{name}",()=>invitation[1]):value;
   if(creator)td.append(element("span","account-creator-badge",creator));else td.textContent="—";
+ }else if(id==="rooms"&&key==="state"&&item.preremove_until){
+  const status=element("span","room-state-badge preremove",t("待删除"));
+  const clock=element("small","preremove-clock");clock.dataset.preremoveUntil=item.preremove_until;td.append(status,clock);tr.classList.add("room-preremove");
  }else if(key==="role"){const badge=document.createElement("span");badge.className="role-badge"+(value==="player"?" player":"");badge.textContent=value;td.append(badge);}
  else{if(key==="disabled")value=value?t("已停用"):t("正常");if(key==="state")value=({idle:t("空闲"),preparing:t("准备中"),recovery_required:t("Host 已断开 · 待恢复"),ready:t("已就绪"),uploading:t("同步中")})[value]||value;if(key==="host"&&!value)value=t("暂无 Host");td.textContent=String(value??"—");if(key==="id")td.className="cell-id";}
  tr.append(td);}
@@ -127,11 +141,21 @@ function rows(id,data,keys){
  if(id==="streams" && item.can_manage && item.channel==="data" && !item.closed){
  button(t("断开此流"),()=>confirmAction(t("断开 ")+item.player+t(" 的这条连接？"),()=>api("rooms/"+item.room+"/streams/"+item.epoch+"/"+item.id,undefined,"DELETE")));
  }
- if(id==='rooms'&&item.membership_role)button(Loom.tr('世界动态|Activity|アクティビティ'),()=>Loom.detail(item));
- if(id==='rooms'&&item.can_manage){
- button(t('管理'),()=>roomDialog(item));button(t('成员'),()=>membersDialog(item));
- button(t('恢复'),()=>Loom.detail(item,'history'));button(t('连接状态'),()=>connectionsDialog(item));
- button(t('删除'),()=>confirmAction(t('删除共享房间 ')+item.name+t('？客户端将无法再使用该房间。存档历史保留在服务端用于恢复。'),()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')));
+ if(id==='rooms'&&item.preremove_until){
+  if(item.can_preremove){
+   button(t('撤销删除'),()=>confirmAction(t('恢复共享世界「')+item.name+t('」？它将重新出现在所有客户端。'),()=>api('rooms/'+encodeURIComponent(item.id)+'/restore-preremove',{})));
+   button(t('彻底删除'),()=>confirmAction(t('第一步确认：将立即永久删除「')+item.name+t('」及其未被其他世界引用的云存档块。'),()=>confirmAction(t('二次确认：此操作不可撤销，确认彻底删除？'),()=>api('rooms/'+encodeURIComponent(item.id)+'/purge',{}))),"account-delete");
+  }else{
+   const restore=document.createElement('button'),purge=document.createElement('button');
+   for(const [control,label] of [[restore,t('撤销删除')],[purge,t('彻底删除')]]){control.type='button';control.className='secondary compact';control.disabled=true;control.textContent=label;actions.append(control);}
+  }
+ }else{
+  if(id==='rooms'&&item.membership_role)button(Loom.tr('世界动态|Activity|アクティビティ'),()=>Loom.detail(item));
+  if(id==='rooms'&&item.can_manage){
+   button(t('管理'),()=>roomDialog(item));button(t('成员'),()=>membersDialog(item));
+   button(t('恢复'),()=>Loom.detail(item,'history'));button(t('连接状态'),()=>connectionsDialog(item));
+  }
+  if(id==='rooms'&&item.can_preremove)button(t('删除'),()=>confirmAction(t('将「')+item.name+t('」移入待删除区 12 小时，期间可撤销。'),()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')),'account-delete');
  }
  tr.append(actions);
  if(id==="users"){
@@ -369,6 +393,7 @@ async function roomDialog(item){try{
  const fields=[
  {key:'name',label:t('房间名称'),value:item.name,required:true},
  {key:'environment',label:t('游戏环境（版本和加载器）'),value:item.environment||'',required:true},
+ {key:'instance_name',label:t('源整合包 / 实例名称'),value:item.instance_name||''},
  {key:'mode',label:t('连接策略'),value:item.mode||'AUTO',options:['AUTO','RELAY','DIRECT']}];
  if(canTransfer)fields.push({key:'owner',label:t('所有者账号'),value:item.owner,options:options.map(account=>account.name),required:true});
  const form=dialog(t('管理共享房间'),fields,body=>api('rooms/'+item.id,body,'PATCH'));
@@ -445,7 +470,7 @@ async function refresh(){
  el("cpu-count").textContent=status.cpu_count??"—";el("load-average").textContent=status.load_average?status.load_average[0].toFixed(2):"—";
  el("service-version").textContent=status.version||"—";el("updated").textContent=new Date().toLocaleTimeString();
  el("room-count").textContent=rooms.length+t(" 个实例");
- rows("rooms",rooms,["name","environment","owner","host","state","epoch"]);
+ rows("rooms",rooms,["name","environment","instance_name","owner","host","state","epoch"]);
  if(directoryAccess!=="hidden"){
   el("account-count").textContent=users.length+t(" 个账号");
   rows("users",users,directoryAccess==="detailed"?accountColumns:basicAccountColumns);

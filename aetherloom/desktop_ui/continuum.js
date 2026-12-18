@@ -287,10 +287,8 @@ window.Loom=(()=>{
      add("离线恢复检查",async()=>{if(await confirmBox(tr("离线恢复检查"),tr("创建独立副本进行离线检查并提交恢复候选？")))call("recovery",{room:r.id,inspection:true})});
      main.append(n("small",state.bindings[r.id]?.world))
     }
-    if(r.can_manage){
-     add("改名",()=>{const name=prompt(tr("房间名称"),r.name);if(name)call("room_admin",{room:r.id,action:"rename",name}).then(refreshRooms)});
-     add("删除",async()=>{if(await confirmBox(tr("删除共享房间 ")+r.name+"？",tr("此操作不可撤销|This cannot be undone|元に戻せません")))await call("room_admin",{room:r.id,action:"delete"});refreshRooms()},"cx-danger")
-    }
+    if(r.can_manage)add("改名",()=>{const name=prompt(tr("房间名称"),r.name);if(name)call("room_admin",{room:r.id,action:"rename",name}).then(refreshRooms)});
+    if(r.can_preremove)add("移入待删除区",async()=>{if(await confirmBox(tr("待删除 12 小时"),tr("期间服务器管理员可以撤销，倒计时结束后云端存档将彻底清理。|Administrators can restore this world for 12 hours; its cloud save is then permanently removed.|12時間以内は管理者が復元できます。期限後、クラウドセーブは完全に削除されます。"))){await call("room_admin",{room:r.id,action:"delete"});refreshRooms()}},"cx-danger")
    }))
   }
   const b=btn(action(r),()=>primary(r),"primary cx-play");

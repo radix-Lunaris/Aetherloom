@@ -6,6 +6,7 @@ Software identity changes never modify Minecraft identities or world NBT.
 import datetime
 import hashlib
 import hmac
+import os
 import re
 import json
 import secrets
@@ -48,11 +49,18 @@ CREATE TABLE IF NOT EXISTS ban_notices(token VARCHAR(64) PRIMARY KEY, actor VARC
 CREATE TABLE IF NOT EXISTS ban_host_drains(room VARCHAR(191) PRIMARY KEY, actor VARCHAR(191) NOT NULL, epoch BIGINT NOT NULL, until_at DOUBLE NOT NULL);
 CREATE TABLE IF NOT EXISTS account_bans(name TEXT PRIMARY KEY, expires BIGINT, reason VARCHAR(240) NOT NULL);
 CREATE TABLE IF NOT EXISTS room_settings(room TEXT PRIMARY KEY, name TEXT, environment TEXT,
- world TEXT, mode TEXT DEFAULT 'AUTO');
+ world TEXT, mode TEXT DEFAULT 'AUTO', instance_name TEXT);
 CREATE TABLE IF NOT EXISTS members(room TEXT, actor TEXT, PRIMARY KEY(room,actor));
 CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, actor TEXT, action TEXT, target TEXT, detail TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS recovery_uploads(id TEXT PRIMARY KEY, room TEXT, actor TEXT, expires REAL);
 ''')
+        if os.environ.get("AETHERLOOM_MYSQL_HOST"):
+            columns={row["Field"] for row in c.execute("SHOW COLUMNS FROM room_settings").fetchall()}
+        else:
+            columns={row["name"] for row in c.execute("PRAGMA table_info(room_settings)").fetchall()}
+        if "instance_name" not in columns:
+            c.execute("ALTER TABLE room_settings ADD COLUMN instance_name " +
+                      ("VARCHAR(200)" if os.environ.get("AETHERLOOM_MYSQL_HOST") else "TEXT"))
     backfill_activity(store)
 
 

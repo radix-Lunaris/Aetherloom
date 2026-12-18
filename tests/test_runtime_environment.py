@@ -38,7 +38,7 @@ class InstalledProfileTests(unittest.TestCase):
                 folder=root/'versions'/name;folder.mkdir(parents=True)
                 (folder/(name+'.json')).write_text(json.dumps(data))
             identity=describe(root,'我的实例')
-            validate(identity,encode(identity))
+            validate(identity,encode(identity),backend='agent')
             validate(identity,'1.20.1 Forge 47.4.22')
             with self.assertRaisesRegex(ValueError,'不匹配'):
                 validate(dict(identity,minecraft='1.21.1'),encode(identity))

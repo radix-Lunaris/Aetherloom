@@ -39,9 +39,9 @@ function refreshRooms(){
 }
 const icons = {grass:"草方块",ore:"矿石",pumpkin:"南瓜",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",
  forge:"Forge 铁砧",neoforge:"NeoForge 狐狸",fabric:"Fabric",quilt:"Quilt"};
-function iconImage(key){
+function iconImage(key,custom=""){
  const image=node("img");image.alt="";image.width=32;image.height=32;
- image.src=["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"instance-"+key+".png";
+ image.src=custom||(["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"instance-"+key+".png");
  return image;
 }
 function instanceIcon(version,override){
@@ -110,6 +110,7 @@ function drawRooms(){
  const target=el("room-list");target.replaceChildren();
  if(!state.user){target.append(button(t("登录软件账号"),openLogin));return;}
  for(const room of state.rooms){
+  if(room.preremove_until)continue;
   const card=node("article",null,"room-card"),row=node("div",null,"room-actions");
   const binding=state.bindings[room.id], bound=Boolean(binding&&binding.root===state.root&&binding.version===state.version), selected=room.id===state.room;
   selectable(card,selected,()=>room.membership_role&&call("select_room",{room:room.id}));
@@ -130,6 +131,8 @@ function drawRooms(){
    }
   } catch { /* Older room environments already contain display text. */ }
   card.append(node("p",(environment||t("未设置游戏环境"))+t(" · 所有者 ")+(room.owner||"—"),"room-meta"));
+  const sourceName=room.instance_name||binding?.instance_name||binding?.version||t("未记录");
+  card.append(node("p",t("源整合包 / 实例：")+sourceName,"room-meta room-source"));
   if(bound)card.append(node("p",t("本机 ")+[binding.version,binding.name].filter(Boolean).join(" · "),"room-meta"));
   Loom.roomCard(room,card,head,row,bound,selected);
   target.append(card);
@@ -343,7 +346,7 @@ function draw(){
   el("version-list").replaceChildren(...state.versions.map(version=>{
    const row=node("div",null,"row");
    selectable(row,version.id===state.version,()=>call("version",{version:version.id}));
-   row.append(iconImage(instanceIcon(version,state.instance_icons[version.id])),node("strong",version.id),
+   row.append(iconImage(instanceIcon(version,state.instance_icons[version.id]),version.icon_image),node("strong",version.id),
     node("span",[version.minecraft,version.loader,version.loader_version].filter(Boolean).join(" · ")));
    return row;
   }));
@@ -351,7 +354,7 @@ function draw(){
  });
  patch("rooms",[state.rooms.map(({expires,...room})=>room),state.bindings,state.room,state.user?.uid,state.user?.lab,state.root,state.version],drawRooms);
  const roomBinding=state.bindings[state.room];
- const room=state.user&&roomBinding?.root===state.root&&roomBinding?.version===state.version&&state.rooms.find(r=>r.id===state.room&&r.membership_role);
+ const room=state.user&&roomBinding?.root===state.root&&roomBinding?.version===state.version&&state.rooms.find(r=>r.id===state.room&&r.membership_role&&!r.preremove_until);
  const pending=state.login_pending||state.room_restore_pending;
  el("quick-room").textContent=(pending?Loom.tr("正在恢复房间…|Restoring room…|ルームを復元中…"):room?(room.name||room.id):t("未绑定"))+" ▸";
  el("quick-room").classList.toggle("unbound",!room&&!pending);
@@ -410,7 +413,7 @@ async function worldList(){
  }));
 }
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>show(b.dataset.page));
-document.querySelectorAll("[data-action]").forEach(b=>b.onclick=()=>b.dataset.action==="online"?Loom.primary(state.rooms.find(r=>r.id===state.room)).catch(e=>toast(e.message)):call(b.dataset.action));
+document.querySelectorAll("[data-action]").forEach(b=>b.onclick=()=>b.dataset.action==="online"?Loom.primary(state.rooms.find(r=>r.id===state.room&&!r.preremove_until)).catch(e=>toast(e.message)):call(b.dataset.action));
 document.querySelectorAll("[data-category]").forEach(b=>b.onclick=()=>{category=b.dataset.category;files();});
 el("file-search").oninput=renderFiles;
 el("file-add").onclick=async()=>{await call("file_action",{category,mode:"add"});files();};

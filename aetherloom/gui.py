@@ -1116,7 +1116,9 @@ class Window(ctk.CTk):
             if token!=self.token or url!=self.server_url:return
             self.refresh_failures=0
             now=time.time()
-            items=[dict(item,state="recovery_required") if item.get("host") and item.get("expires",0)<=now else item for item in items]
+            if not isinstance(items,list) or any(not isinstance(item,dict) for item in items):
+                self.rooms_busy=False;self.note('服务器房间状态格式异常，已保留当前页面',True);return
+            items=[dict(item,state="recovery_required") if item.get("host") and item.get("expires",0)<=now else item for item in items if not item.get("preremove_until")]
             self.room_items={item['id']:item for item in items}
             scroll=self.room_list._parent_canvas.yview()[0]
             for child in self.room_list.winfo_children():
@@ -1151,6 +1153,9 @@ class Window(ctk.CTk):
                     parts = ('Minecraft '+version['minecraft'], loader.get(version['loader'], version['loader']), version['loader_version'])
                     environment = ' '.join(part for part in parts if part)
                 self.label(row, (environment or '未设置环境')+' · 所有者 '+item['owner'], 11, MUTED).pack(anchor='w', padx=14)
+                bound=self.bindings.get(item['id'])
+                source_name=item.get('instance_name') or (bound.get('instance_name') or bound.get('version') if bound else None) or '未记录'
+                self.label(row, '源整合包 / 实例 · '+source_name, 11, MUTED).pack(anchor='w', padx=14, pady=(3,0))
                 if state == 'recovery_required':
                     self.label(row, '上一任 Host 已断开，可按云端副本恢复', 11, MUTED).pack(anchor='w', padx=14)
                 bound=self.bindings.get(item['id'])
@@ -1168,6 +1173,7 @@ class Window(ctk.CTk):
                     if not item.get('head'):
                         self.button(buttons,'上传世界',lambda r=item:self.create_room(r),width=85).pack(side='left',padx=(0,8))
                     self.button(buttons,'管理',lambda r=item:self.manage_room(r),width=70).pack(side='right',padx=(8,0))
+                if self.cloud_role in ('root','admin'):
                     self.button(buttons,'删除',lambda r=item:self.delete_room(r),width=70).pack(side='right')
             for item in items:
                 self.room_rows[item['id']][0].pack_forget()
@@ -1219,9 +1225,11 @@ class Window(ctk.CTk):
             if existing:
                 if existing.get('head'):raise ValueError('已有权威存档，请使用恢复候选审批，不能直接覆盖')
                 room=existing['id']
-                api('/api/rooms/'+room,dict(name=name,environment=encode(environment),world=world.name),method='PATCH')
+                api('/api/rooms/'+room,dict(name=name,environment=encode(environment),world=world.name,
+                                            instance_name=binding.get('instance_name',binding['version'])),method='PATCH')
             else:
-                room=api('/api/rooms',dict(name=name,environment=encode(environment),world=world.name))['id']
+                room=api('/api/rooms',dict(name=name,environment=encode(environment),world=world.name,
+                                           instance_name=binding.get('instance_name',binding['version'])))['id']
             self.events.put((lambda _:self.note('正在发布 '+name+'，请勿打开此世界'),None,'notification'))
             lease=api('/api/rooms/'+room+'/claim',{})
             guard=LeaseGuard(api,room,lease)
@@ -1319,8 +1327,8 @@ class Window(ctk.CTk):
         self.button(buttons,'保存',save_identity,width=90).pack(side='right')
 
     def delete_room(self,room):
-        if messagebox.askyesno('删除共享房间','删除 '+(room.get('name') or room['id'])+'？\n本地游戏目录不删除。活动Host必须先正常退出。',parent=self):
-            def done(_):self.bindings.pop(room['id'],None);self.save();self.rooms()
+        if messagebox.askyesno('移入待删除区','将 '+(room.get('name') or room['id'])+' 移入待删除区？\n服务器将在12小时内保留恢复入口；倒计时结束后清理云端资源。本地游戏目录不会删除。',parent=self):
+            def done(_):self.rooms()
             self.cloud_task('/api/rooms/'+room['id'],done,method='DELETE')
 
     def manage_room(self,room):

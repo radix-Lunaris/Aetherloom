@@ -51,7 +51,7 @@
         </div>
       </section>
     </main>
-    <footer class="login-footer"><span>AETHERLOOM &nbsp;/&nbsp; 1.6.3</span><span data-icp></span></footer>
+    <footer class="login-footer"><span>AETHERLOOM &nbsp;/&nbsp; 1.7.0</span><span data-icp></span></footer>
   </div>
 
   <div id="workspace" class="app-shell" hidden>
@@ -68,7 +68,7 @@
     <main class="main-area">
       <section id="view-overview" class="view" aria-labelledby="overview-title"><div class="overview-hero reveal"><div><span class="live-kicker"><i></i>SERVER OVERVIEW</span><h1 id="overview-title">服务器概况</h1><p>资源、世界与旅人，清晰可见。</p></div><div class="hero-status"><span class="status-dot"></span>服务运行正常</div><canvas class="point-field" aria-hidden="true"></canvas></div><div id="metrics" class="metric-grid"></div><div class="overview-grid"><section class="surface resource-card reveal"><div class="section-heading"><div><span class="section-index">RESOURCE / LIVE</span><h2>服务器资源</h2></div><span class="badge">实时快照</span></div><div class="resource-item"><div class="resource-line"><span>磁盘使用</span><strong id="disk-label">—</strong></div><progress id="disk-progress" max="100" value="0" aria-label="磁盘使用率"></progress></div><div class="resource-item"><div class="resource-line"><span>物理内存使用</span><strong id="memory-label">—</strong></div><progress id="memory-progress" max="100" value="0" aria-label="内存使用率"></progress></div><div class="resource-bottom"><div><span>CPU 核心</span><strong id="cpu-count">—</strong><small>PROCESSORS</small></div><div><span>系统负载</span><strong id="load-average">—</strong><small>1 MIN AVERAGE</small></div></div><p class="resource-note">内存为宿主机指标；负载为最近 1 分钟平均值。</p></section><section class="surface quick-actions reveal"><div class="section-heading"><div><span class="section-index">QUICK ACTIONS</span><h2>快速导航</h2></div></div><button type="button" data-view="instances"><span class="quick-icon">▦</span><span><strong>查看共享房间</strong><small>Host、状态与恢复审批</small></span><span>→</span></button><button type="button" data-view="streams"><span class="quick-icon">⌁</span><span><strong>检查会话流</strong><small>连接路径与实时状态</small></span><span>→</span></button><button type="button" data-view="accounts"><span class="quick-icon mint">◎</span><span><strong>邀请一位旅人</strong><small>创建独立的软件账号</small></span><span>→</span></button><div class="quick-settings"><span>ⓘ</span><p>服务版本、连接信息与界面偏好已移至右上角设置。</p></div></section></div></section>
 
-      <section id="view-instances" class="view" hidden aria-labelledby="instances-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>SHARED ROOMS</span><h1 id="instances-title">共享房间</h1><p>查看房间状态、当前 Host 和恢复候选。</p></div><span class="count-badge badge accent" id="room-count">0 个实例</span></div><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ROOM DIRECTORY</span><h2>世界目录</h2></div></div><div class="table-wrap"><table><thead><tr><th>共享房间</th><th>游戏环境</th><th>所有者</th><th>当前 Host</th><th>状态</th><th>代次</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div></section></section>
+      <section id="view-instances" class="view" hidden aria-labelledby="instances-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>SHARED ROOMS</span><h1 id="instances-title">共享房间</h1><p>查看房间状态、当前 Host 和恢复候选。</p></div><span class="count-badge badge accent" id="room-count">0 个实例</span></div><section class="surface table-surface reveal"><div class="section-heading table-heading"><div><span class="section-index">ROOM DIRECTORY</span><h2>世界目录</h2></div></div><div class="table-wrap"><table><thead><tr><th>共享房间</th><th>游戏环境</th><th>源实例</th><th>所有者</th><th>当前 Host</th><th>状态</th><th>代次</th><th>操作</th></tr></thead><tbody id="rooms"></tbody></table></div></section></section>
 
       <section id="view-streams" class="view" hidden aria-labelledby="streams-title"><div class="page-heading reveal"><div><span class="live-kicker"><i></i>LIVE STREAMS</span><h1 id="streams-title">会话流</h1><p>查看每个连接的通道与实际路径。</p></div></div><div class="surface table-surface reveal"><div class="table-heading"><input id="stream-filter" class="input" placeholder="筛选房间、玩家、路径或阶段" aria-label="筛选会话流"></div><div class="table-wrap"><table><thead><tr><th>房间</th><th>Host</th><th>玩家</th><th>代次</th><th>通道</th><th>实际路径</th><th>操作</th></tr></thead><tbody id="streams"></tbody></table></div></div></section>
 
@@ -150,7 +150,7 @@
         </div>
       </section>
     </main>
-    <footer class="workspace-footer"><span>AETHERLOOM / 1.6.3</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
+    <footer class="workspace-footer"><span>AETHERLOOM / 1.7.0</span><span><span id="icp-footer" data-icp></span></span><span>你的世界，由你掌握。</span></footer>
   </div>
   <dialog id="launcher" aria-label="快速导航">
     <input type="search" autocomplete="off" placeholder="搜索页面" aria-label="搜索页面">

@@ -210,7 +210,7 @@ class Desktop:
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
                         login_error=self.login_error, session_notice=self.session_notice,
                         ban_notice=self.ban_notice if not self.job else None,
-                        bindings={room:{key:binding.get(key) for key in ("root","version","name","world")}
+                        bindings={room:{key:binding.get(key) for key in ("root","version","name","world","instance_name")}
                                   for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
@@ -292,12 +292,58 @@ class Desktop:
             for item in sorted(directory.iterdir()):
                 if item.is_dir() and (item / (item.name + ".json")).is_file():
                     try:
-                        self.versions.append({"id":item.name, **describe(root, item.name)})
+                        row = {"id":item.name, **describe(root, item.name)}
+                        row["source_name"] = self._instance_label(Path(root), item)
+                        icon = self._instance_icon(Path(root), item)
+                        if icon:
+                            row["icon_image"] = icon
+                        self.versions.append(row)
                     except (ValueError, OSError, KeyError):
                         continue
         ids = [item["id"] for item in self.versions]
         if self.data.get("version") not in ids:
             self.data["version"] = ids[0] if ids else ""
+
+    @staticmethod
+    def _instance_icon(root, version_dir):
+        """Return a small, verified PNG data URI for an instance-owned icon."""
+        import base64
+        root = root.resolve()
+        for path in (version_dir / "icon.png", root / "icon.png"):
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+                    continue
+                if not path.resolve().is_relative_to(root):
+                    continue
+                payload = path.read_bytes()
+                if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                    return "data:image/png;base64," + base64.b64encode(payload).decode("ascii")
+            except (OSError, ValueError):
+                continue
+        return ""
+
+    @staticmethod
+    def _instance_label(root, version_dir):
+        """Read a launcher or modpack title from a few bounded metadata files."""
+        import json
+        root = root.resolve()
+        for path in (root / "modrinth.index.json", root / "manifest.json",
+                     version_dir / (version_dir.name + ".json")):
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 256 * 1024:
+                    continue
+                if not path.resolve().is_relative_to(root):
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+                for key in ("name", "displayName", "instanceName", "title"):
+                    value = data.get(key) if isinstance(data, dict) else None
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()[:100]
+            except (OSError, ValueError, TypeError):
+                continue
+        if root.name.casefold() in (".minecraft", "minecraft") and root.parent.name:
+            return root.parent.name[:100]
+        return version_dir.name[:100]
 
     def _pick_root(self, _payload):
         chosen = self._dialog("FOLDER")
@@ -564,10 +610,17 @@ class Desktop:
             try:
                 rooms = api("/api/rooms")
                 user = api("/api/me")
+                if not isinstance(rooms,list) or any(not isinstance(item,dict) for item in rooms):
+                    raise ValueError("服务器房间列表格式异常，已保留现有联机状态")
+                if not isinstance(user,dict):
+                    raise ValueError("服务器账号状态格式异常，已保留现有登录状态")
             except APIError as error:
                 if error.status != 401:
                     raise
                 self._revoke_local(api,error.detail)
+                return
+            except (ValueError,TypeError,KeyError,IndexError) as error:
+                self._note("服务器状态响应格式异常："+safe(str(error)))
                 return
             with self.lock:
                 if self.api is not api:
@@ -578,7 +631,7 @@ class Desktop:
                     self._restore_instance_room()
                     self._save()
                 selected=self.data.get("selected_room")
-                if selected and not any(room["id"]==selected and room.get("membership_role", True) for room in rooms):
+                if selected and not any(room["id"]==selected and room.get("membership_role", True) and not room.get("preremove_until") for room in rooms):
                     self.data["selected_room"]=""
                     self._save()
                 room = self.phase.get("room") if self.session else self.data.get("selected_room")
@@ -590,8 +643,9 @@ class Desktop:
                 except (ValueError,OSError):
                     pass
             try:
-                count = api("/api/rooms/"+room+"/presence",{"device":self.presence_device})["online"] if bound else None
-            except (ValueError,OSError):
+                presence = api("/api/rooms/"+room+"/presence",{"device":self.presence_device}) if bound else None
+                count = presence.get("online") if isinstance(presence,dict) and type(presence.get("online")) is int else None
+            except (ValueError,OSError,TypeError,KeyError,IndexError):
                 count = None
             with self.lock:
                 if self.api is api:
@@ -621,7 +675,9 @@ class Desktop:
         isolation = self.data.get("isolation","auto")
         run = self.data.get("run") or (isolated if isolation == "on" or isolation == "auto" and any((isolated / name).is_dir() for name in ("mods","saves","config")) else root)
         return {**{key:self.data.get(key,"") for key in OPTIONS},"root":root,"version":version,"run":str(run),
-                "name":role["name"],"uuid":identity,"skin_account":role.get("skin"),"control_backend":"agent",
+                "name":role["name"],"uuid":identity,"skin_account":role.get("skin"),
+                "instance_name":next((v.get("source_name") or v["id"] for v in self.versions if v["id"]==version),version),
+                "control_backend":"agent",
                 "memory":int(self.data.get("memory") or 4096),"java_mode":self.data.get("java_mode") or "auto",
                 "transfer_workers":int(self.data["transfer_workers"]),"host_presets":self.data.get("host_presets",{})}
 
@@ -684,6 +740,8 @@ class Desktop:
     def _room(self, room):
         for value in self.rooms:
             if value["id"] == room:
+                if value.get("preremove_until"):
+                    raise ValueError("此共享世界正在等待删除，已从客户端隐藏")
                 return value
         raise ValueError("请刷新并选择共享房间")
 
@@ -708,7 +766,7 @@ class Desktop:
             room_id = next((room for room, binding in self.data.get("room_bindings", {}).items()
                             if (binding.get("root"),binding.get("version")) ==
                             (self.data.get("root"),self.data.get("version"))), None)
-        room = next((item for item in self.rooms if item["id"] == room_id and item.get("membership_role", True)), None)
+        room = next((item for item in self.rooms if item["id"] == room_id and item.get("membership_role", True) and not item.get("preremove_until")), None)
         self.data["selected_room"] = ""
         if room:
             try:
@@ -724,6 +782,12 @@ class Desktop:
         if not room.get("membership_role", True):
             raise ValueError("请先加入此共享房间")
         binding = self._binding()
+        if not room.get("instance_name") and binding.get("instance_name") and room.get("can_manage") and self.api:
+            try:
+                self.api("/api/rooms/"+room["id"],{"instance_name":binding["instance_name"]},method="PATCH")
+                room["instance_name"]=binding["instance_name"]
+            except (ValueError,OSError):
+                pass
         validate(describe(binding["root"], binding["version"]), room["environment"], backend="agent")
         room_id = room["id"]
         bindings = self.data.setdefault("room_bindings", {})
@@ -970,7 +1034,8 @@ class Desktop:
             if (legacy or name_data) and not body.get("confirmed"):
                 raise ValueError("请确认存档版本和旧离线身份")
             java = self._java(binding)
-            room = api("/api/rooms",dict(name=name,environment=encode(environment),world=world.name))["id"]
+            room = api("/api/rooms",dict(name=name,environment=encode(environment),world=world.name,
+                                           instance_name=binding.get("instance_name",binding["version"]))) ["id"]
             base = "/api/rooms/"+room
             guard = LeaseGuard(api,room,api(base+"/claim",{}))
             try:

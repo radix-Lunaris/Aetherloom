@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 from .bridge_control import BridgeControl
-from .cloud import API,CloudWorld,LeaseGuard, lease_headers
+from .cloud import API,APIError,CloudWorld,LeaseGuard, lease_headers
 from .parallel import DEFAULT_TRANSFER_WORKERS
 from .diagnostics import event
 from .launcher import launch,offline_uuid,game_uuid
@@ -62,7 +62,8 @@ class SharedSession:
         self.room,self.binding,self.notify=room,binding,notify
         self.backend=None;self.name_data=None
         self.game_accounts=game_accounts;self.game_auth=None
-        self.skin_service=None;self.local_skin=None;self.peer_skins={};self.skin_role_uuid=None
+        self.skin_service=None;self.local_skin=None;self.local_skin_profile=None;self.skin_enabled=False
+        self.skin_metadata=None;self.peer_skins={};self.skin_role_uuid=None
         self.confirm_recovery=confirm_recovery;self.process=None;self.stop=False
         self.path_states={};self.data_states={}
         self.session_info={'room':room,'role':'待确认','phase':'created','mode':'AUTO','host':None,'epoch':None,'lan_port':None,'players':0,'message':'尚未开始连接'}
@@ -148,7 +149,7 @@ class SharedSession:
 
     def control(self,*args,**kwargs):
         environment=describe(self.binding['root'],self.binding['version'])
-        control = BridgeControl(*args,backend=self.backend,adapter=environment['minecraft']+'-'+environment['loader'],name_data=self.name_data,skins=bool(self.skin_service),**kwargs)
+        control = BridgeControl(*args,backend=self.backend,adapter=environment['minecraft']+'-'+environment['loader'],name_data=self.name_data,skins=self.skin_enabled or bool(self.skin_service),**kwargs)
         if self.local_skin:
             control.skin_properties[str(uuid.UUID(self.save_uuid()))] = self.local_skin
         return control
@@ -158,7 +159,7 @@ class SharedSession:
 
     async def register_peer(self, identity):
         self.bridge.register_peer(identity)
-        if not self.skin_service:
+        if not (self.skin_enabled or self.skin_service):
             return
         key = str(uuid.UUID(identity['uuid']))
         skin = identity.get('skin_uuid')
@@ -172,7 +173,7 @@ class SharedSession:
     def load_skin(self, identity):
         from .game_accounts import skin_property
         try:
-            value = skin_property(identity)
+            value = skin_property(identity, metadata=self.skin_metadata)
         except (OSError, ValueError, KeyError, TypeError):
             self.notify('status', 'LittleSkin 皮肤查询失败，游戏继续使用默认皮肤')
             return None
@@ -198,25 +199,32 @@ class SharedSession:
             self.game_auth=await asyncio.to_thread(self.game_accounts.refresh,b['game_account'],b.get('skin_name',b['name']),b.get('skin_role_uuid',b['uuid']))
 
     async def prepare_skins(self, *, host=False):
-        from .game_accounts import ISSUER, skin_metadata
+        from .game_accounts import skin_metadata
         if self.backend != 'agent' or self.name_data or (host and self.binding.get('host_presets',{}).get('official_auth')):
             return
+        self.skin_enabled=True
         if key := self.binding.get("skin_account"):
             try:
                 self.skin_role_uuid = self.game_accounts.public(key)["id"]
             except (ValueError, KeyError, AttributeError):
                 self.notify("status", "LittleSkin 绑定不可用，继续使用离线角色")
         if self.game_auth:
-            self.skin_service = (self.game_auth.issuer, self.game_auth.metadata)
-            if host:
-                self.local_skin = await asyncio.to_thread(self.load_skin, self.game_auth.uuid)
-        else:
             try:
-                self.skin_service = (ISSUER, await asyncio.to_thread(skin_metadata))
-                if host and self.skin_role_uuid:
-                    self.local_skin = await asyncio.to_thread(self.load_skin,self.skin_role_uuid)
+                self.skin_metadata=self.game_auth.metadata
+                self.skin_service=(self.game_auth.issuer,self.skin_metadata)
+                self.local_skin=await asyncio.to_thread(self.load_skin,self.game_auth.uuid)
             except (OSError,ValueError,TypeError):
-                self.notify('status', 'LittleSkin 皮肤服务不可用，本次联机继续使用默认皮肤')
+                self.notify('status','LittleSkin皮肤服务不可用，本次联机继续使用默认皮肤')
+                self.skin_service=None
+        elif self.skin_role_uuid:
+            try:
+                self.skin_metadata=await asyncio.to_thread(skin_metadata)
+                # Skin profile UUID is only a texture lookup key. Agent maps
+                # its signed property onto the selected offline game UUID.
+                self.local_skin=await asyncio.to_thread(self.load_skin,self.skin_role_uuid)
+            except (OSError,ValueError,TypeError):
+                self.notify('status','LittleSkin皮肤服务不可用，本次联机继续使用默认皮肤')
+                self.skin_metadata=None
 
     def install_control(self,run):
         if self.backend=='agent':
@@ -269,6 +277,8 @@ class SharedSession:
             await self.prepare_account()
             self.notify('status','正在核验房间权限和权威版本信息')
             items=await asyncio.to_thread(self.api,'/api/rooms')
+            if not isinstance(items,list) or any(not isinstance(item,dict) for item in items):
+                raise ValueError('服务器房间列表格式异常，请刷新客户端后重试')
             room=next((r for r in items if r['id']==self.room),None)
             if not room:raise ValueError('共享房间不存在')
             self.state('preflight',host=room.get('host'),mode=room.get('mode','AUTO'),epoch=room.get('epoch'))
@@ -287,7 +297,10 @@ class SharedSession:
                 identity=self.save_uuid()
                 peer={'name':self.binding['name'],'uuid':identity}
                 skin_uuid = self.game_auth.uuid if self.game_auth else self.skin_role_uuid
-                if skin_uuid and self.skin_service:
+                # LittleSkin is only a texture lookup identity for this offline
+                # game account. The Host fetches the signed texture and serves
+                # it through Agent under the player's persistent save UUID.
+                if skin_uuid:
                     peer['skin_uuid'] = skin_uuid
                 port=await self.network.listen(self.room,peer)
                 self.notify('status','已建立本地联机代理，正在启动加入游戏')
@@ -311,14 +324,24 @@ class SharedSession:
                     self.report_game_stats()
                     if self.bridge.error:raise ValueError(self.bridge.error)
                     if time.monotonic()-checked>5:
-                        await asyncio.to_thread(self.api,base+'/membership')
-                        try:await asyncio.to_thread(self.api,base+'/visit',dict(epoch=self._visit_epoch),timeout=4)
-                        except (ValueError,OSError):pass
-                        current=next((r for r in await asyncio.to_thread(self.api,'/api/rooms') if r['id']==self.room),None)
-                        if not current or current['epoch']!=room['epoch'] or current['expires']<=time.time() or current['state']!='ready':
-                            self.state('ended',message='Host已结束，正在关闭当前Player游戏')
-                            self.notify('status','Host会话已结束，联机通道已关闭；请等待保存后重新开始')
-                            return
+                        try:
+                            await asyncio.to_thread(self.api,base+'/membership',timeout=5)
+                            try:await asyncio.to_thread(self.api,base+'/visit',dict(epoch=self._visit_epoch),timeout=4)
+                            except (ValueError,OSError):pass
+                            current_rows=await asyncio.to_thread(self.api,'/api/rooms',timeout=5)
+                            if not isinstance(current_rows,list) or any(not isinstance(item,dict) for item in current_rows):
+                                raise TypeError('房间状态响应不是对象列表')
+                            current=next((r for r in current_rows if r.get('id')==self.room),None)
+                            if not current or current.get('epoch')!=room['epoch'] or current.get('expires',0)<=time.time() or current.get('state')!='ready':
+                                self.state('ended',message='Host已结束，正在关闭当前Player游戏')
+                                self.notify('status','Host会话已结束，联机通道已关闭；请等待保存后重新开始')
+                                return
+                        except APIError as error:
+                            if error.status in (401,403,410):
+                                raise ValueError('服务器已撤销本次联机会话：'+str(error)) from None
+                            self.notify('status','游戏连接仍在运行，暂时无法刷新房间状态：'+str(error))
+                        except (OSError,RuntimeError,TypeError,KeyError,IndexError) as error:
+                            self.notify('status','游戏连接仍在运行，状态探测稍后重试：'+str(error))
                         checked=time.monotonic()
                     await asyncio.sleep(.5)
                 self.state('complete',message='Player已退出，不上传共同世界')
@@ -499,6 +522,8 @@ class SharedSession:
             await self.network.close()
             if self.guard:self.guard.close()
             if self.bridge:await asyncio.to_thread(self.bridge.close)
+            if self.local_skin_profile:
+                await asyncio.to_thread(self.local_skin_profile.close)
             if self.session_info['phase'] not in ('failed','complete','ended'):
                 self.state('ended',players=0,message='共享会话已结束')
 

@@ -171,6 +171,15 @@ button,.primary,.secondary{min-height:39px;padding:0 14px;border:1px solid var(-
 .app-header .header-actions { flex-wrap:wrap; }
 @media(max-width:600px) { .language-switch { min-width:70px; } .person-row > strong { flex-basis:80px; } }
 
+.room-preremove { opacity:.62; background:color-mix(in srgb,var(--soft) 82%,var(--line)); }
+.room-preremove:hover { opacity:.82; }
+.room-preremove td { color:var(--muted); }
+.room-state-badge.preremove { display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border:1px solid color-mix(in srgb,var(--danger) 32%,var(--line));border-radius:99px;color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,transparent);font-size:12px;font-weight:650; }
+.room-state-badge.preremove::before { content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor; }
+.preremove-clock { display:block;margin-top:5px;font-variant-numeric:tabular-nums;font-size:12px;font-weight:620; }
+.preremove-clock.safe { color:var(--mint); }.preremove-clock.warning { color:var(--warning); }.preremove-clock.urgent { color:var(--danger); }
+.room-preremove .row-actions button:disabled { opacity:.55;cursor:not-allowed; }
+
 /* Registration and delegated invitation management */
 #view-accounts .accounts-grid:has(#invite-tools:not([hidden])) {
   grid-template-columns:minmax(0,1fr);

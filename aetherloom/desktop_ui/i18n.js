@@ -43,6 +43,8 @@
 共享|Shared|共有
 共享世界|Shared worlds|共有ワールド
 共享房间|Shared rooms|共有ルーム
+源整合包 / 实例：|Source pack / instance: |元の Mod パック / インスタンス：
+未记录|Not recorded|未記録
 联机|Multiplayer|マルチプレイ
 联机状态|Network status|接続状況
 运行记录|Activity log|アクティビティログ

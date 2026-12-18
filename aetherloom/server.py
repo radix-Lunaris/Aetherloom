@@ -75,6 +75,7 @@ class RoomInput(BaseModel):
     name: str = Field(default='共享世界', min_length=1, max_length=80)
     environment: str = Field(default='1.20.1 Forge 47.4.22', max_length=200)
     world: str = Field(default='', max_length=200)
+    instance_name: str = Field(default='', max_length=200)
 
 class MemberInput(BaseModel):
     username: str
@@ -82,6 +83,18 @@ class MemberInput(BaseModel):
 
 def create_app(data_dir=None):
     store = Authority(Path(data_dir or os.environ.get("AETHERLOOM_DATA", "./data")))
+    with store.connect() as c:
+        if os.environ.get("AETHERLOOM_MYSQL_HOST"):
+            columns={row["Field"] for row in c.execute("SHOW COLUMNS FROM rooms").fetchall()}
+        else:
+            columns={row["name"] for row in c.execute("PRAGMA table_info(rooms)").fetchall()}
+        for column in ("preremove_at", "preremove_by", "preremove_until"):
+            if column not in columns:
+                if column == "preremove_by":
+                    kind = "VARCHAR(191)" if os.environ.get("AETHERLOOM_MYSQL_HOST") else "TEXT"
+                else:
+                    kind = "DOUBLE" if os.environ.get("AETHERLOOM_MYSQL_HOST") else "REAL"
+                c.execute(f"ALTER TABLE rooms ADD COLUMN {column} {kind}")
     with store.connect() as c:
         c.executescript("""
 CREATE TABLE IF NOT EXISTS panel_grants(actor TEXT PRIMARY KEY,access_level TEXT);
@@ -223,14 +236,20 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     def manager(room, user):
         with store.connect() as c:
-            if room_role(c, room, user) not in ("server", "owner", "admin"):
+            row=c.execute("SELECT * FROM rooms WHERE id=?",(room,)).fetchone()
+            if not row:
+                raise HTTPException(404,"房间不存在")
+            if row["preremove_until"]:
+                raise HTTPException(410,"此房间正在等待删除，在线操作已关闭")
+            if room_role(c, room, user,row) not in ("server", "owner", "admin"):
                 raise HTTPException(403, "需要实例管理权限")
 
     def participant(room:str,user=Depends(authenticate)):
         with store.connect() as c:
-            r=c.execute('SELECT owner FROM rooms WHERE id=?',(room,)).fetchone()
+            r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
             joined=c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,user['name'])).fetchone()
         if not r:raise HTTPException(404,'房间不存在')
+        if r["preremove_until"]:raise HTTPException(410,'此房间正在等待删除，在线操作已关闭')
         if user['role']!='root' and r['owner']!=user['name'] and not joined:raise HTTPException(403,'请先加入此共享房间')
         return user
 
@@ -510,7 +529,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     @app.get("/api/rooms")
     def rooms(user=Depends(authenticate)):
         with store.connect() as c:
-            rows=c.execute("SELECT r.id,r.owner,r.epoch,r.head,r.host,r.expires,r.state,COALESCE(s.name,r.id) AS name,s.environment,s.world,s.mode FROM rooms r LEFT JOIN room_settings s ON s.room=r.id").fetchall()
+            rows=c.execute("SELECT r.id,r.owner,r.epoch,r.head,r.host,r.expires,r.state,COALESCE(s.name,r.id) AS name,s.environment,s.world,s.mode,s.instance_name,r.preremove_at,r.preremove_by,r.preremove_until FROM rooms r LEFT JOIN room_settings s ON s.room=r.id").fetchall()
             roles={row['id']:room_role(c,row['id'],user,row) for row in rows}
             held={row[0] for row in c.execute('SELECT room FROM launch_reservations WHERE expires>?',(time.time(),)).fetchall()}
             saved={row[0]:row[1] for row in c.execute("SELECT r.id,e.stamp FROM rooms r JOIN editions e ON e.vid=r.head").fetchall()}
@@ -535,11 +554,15 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         now=time.time()
         occupied = relay.occupied_rooms(now)
         for room in result:
-            if room.get("host") and room["expires"]<=now:
+            if room.get("preremove_until"):
+                room["state"]="preremove"
+                room["preremove_remaining"]=max(0,int(room["preremove_until"]-now))
+            elif room.get("host") and room["expires"]<=now:
                 room["state"]="recovery_required"
             room['playing'] = room['state'] == 'ready' and (room['id'], room['epoch']) in occupied
             room['membership_role'] = roles[room['id']]
             room['can_manage'] = roles[room['id']] in ('server','owner','admin')
+            room['can_preremove'] = user['role'] in ('root','admin')
         return result
 
     @app.get('/api/rooms/{room}/membership')
@@ -619,7 +642,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             raise HTTPException(507,"磁盘剩余空间低于10%")
         room=store.create(user['name'])
         with store.connect() as c:
-            c.execute('INSERT INTO room_settings(room,name,environment,world,mode) VALUES (?,?,?,?,?)',(room,body.name,body.environment,body.world,'AUTO'))
+            c.execute('INSERT INTO room_settings(room,name,environment,world,mode,instance_name) VALUES (?,?,?,?,?,?)',(room,body.name,body.environment,body.world,'AUTO',body.instance_name.strip()))
             c.execute('INSERT INTO members VALUES (?,?)',(room,user['name']))
             audit(c,user['name'],'create_room',room,body.model_dump())
         return {"id":room}
@@ -627,7 +650,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
     @app.patch('/api/rooms/{room}')
     def edit_room(room:str,body:dict,user=Depends(authenticate)):
         manager(room,user)
-        if set(body)-{'name','environment','world','mode','owner'}:raise ValueError('未知房间属性')
+        if set(body)-{'name','environment','world','mode','owner','instance_name'}:raise ValueError('未知房间属性')
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
@@ -637,7 +660,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
             settings=c.execute('SELECT * FROM room_settings WHERE room=?',(room,)).fetchone()
             if not settings:c.execute('INSERT INTO room_settings(room,name) VALUES (?,?)',(room,room))
             for key,value in body.items():
-                if not isinstance(value,str) or not value or len(value)>200:raise ValueError('房间属性无效')
+                if not isinstance(value,str) or (not value and key!='instance_name') or len(value)>200:raise ValueError('房间属性无效')
                 if key=='mode' and value not in ('AUTO','RELAY','DIRECT'):raise ValueError('未知连接策略')
                 if key=='owner':
                     if room_role(c,room,user,r) not in ('server','owner'):raise HTTPException(403,'需要房主或服务器管理权限')
@@ -655,27 +678,67 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
 
     @app.delete('/api/rooms/{room}')
     def delete_room(room:str,user=Depends(authenticate)):
-        manager(room,user)
+        if user['role'] not in ('root','admin'):
+            raise HTTPException(403,'只有服务器管理员或 root 可以将共享世界放入待删除区')
+        now=time.time()
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
             if not r:raise HTTPException(404,'房间不存在')
-            if room_role(c,room,user,r) not in ('server','owner','admin'):raise HTTPException(403,'实例管理权限已变化')
             if r['token'] and r['expires']>time.time():raise Conflict('房间正在托管，需先正常保存退出')
-            # Immutable versions/blobs remain available to server backup/recovery.
-            c.execute('DELETE FROM note_reads WHERE note IN (SELECT id FROM notes WHERE room=?)',(room,))
-            for name in ('room_rules','visits','notes','retention','read_holds','room_events','editions'):
-                c.execute('DELETE FROM '+name+' WHERE room=?',(room,))
-            for table,column in (('members','room'),('managers','room'),('room_settings','room'),('launch_reservations','room'),('rooms','id')):
-                c.execute(f'DELETE FROM {table} WHERE {column}=?',(room,))
-            audit(c,user['name'],'delete_room',room,{'head':r['head'],'state':r['state'],'epoch':r['epoch']})
-        return {'ok':True}
+            if c.execute('SELECT 1 FROM launch_reservations WHERE room=? AND expires>?',(room,now)).fetchone():raise Conflict('有人正在确认启动，请稍后重试')
+            if c.execute('SELECT 1 FROM recovery_uploads WHERE room=? AND expires>?',(room,now)).fetchone():raise Conflict('房间正在提交恢复候选，请稍后重试')
+            if r['preremove_until']:
+                return {'ok':True,'preremove_until':r['preremove_until']}
+            until=now+12*60*60
+            c.execute('UPDATE rooms SET state=\'preremove\',preremove_at=?,preremove_by=?,preremove_until=? WHERE id=?',(now,user['name'],until,room))
+            audit(c,user['name'],'room_preremove',room,{'head':r['head'],'state':r['state'],'epoch':r['epoch'],'until':until})
+        return {'ok':True,'preremove_until':until}
+
+    @app.post('/api/rooms/{room}/restore-preremove')
+    def restore_preremove(room:str,user=Depends(authenticate)):
+        if user['role'] not in ('root','admin'):
+            raise HTTPException(403,'只有服务器管理员或 root 可以恢复共享世界')
+        now=time.time()
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
+            if not r:raise HTTPException(404,'房间不存在')
+            if not r['preremove_until']:return {'ok':True,'restored':False}
+            if r['preremove_until']<=now:raise Conflict('待删除期限已结束，请使用立即彻底删除')
+            if r['token'] and r['expires']>now:raise Conflict('房间存在活动 Host，无法恢复修改')
+            restored_state='recovery_required' if r['host'] and r['expires']<=now else 'idle'
+            c.execute("UPDATE rooms SET state=?,preremove_at=NULL,preremove_by=NULL,preremove_until=NULL WHERE id=?",(restored_state,room))
+            audit(c,user['name'],'room_preremove_restore',room,{'previous_until':r['preremove_until']})
+        return {'ok':True,'restored':True}
+
+    @app.post('/api/rooms/{room}/purge')
+    def purge_room(room:str,user=Depends(authenticate)):
+        if user['role'] not in ('root','admin'):
+            raise HTTPException(403,'只有服务器管理员或 root 可以彻底删除共享世界')
+        from .maintenance import _delete_room_rows,collect
+        now=time.time()
+        with store.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
+            if not r:raise HTTPException(404,'房间不存在')
+            if not r['preremove_until']:raise Conflict('请先将共享世界移入待删除区')
+            if r['token'] and r['expires']>now:raise Conflict('房间正在托管，禁止彻底删除')
+            if c.execute('SELECT 1 FROM launch_reservations WHERE room=? AND expires>?',(room,now)).fetchone():raise Conflict('仍有启动确认占用此房间')
+            if c.execute('SELECT 1 FROM recovery_uploads WHERE room=? AND expires>?',(room,now)).fetchone():raise Conflict('恢复候选仍在上传，禁止彻底删除')
+            audit(c,user['name'],'room_purge',room,{'head':r['head'],'epoch':r['epoch'],'preremove_until':r['preremove_until']})
+            _delete_room_rows(c,room)
+        reclaimed=collect(store,grace=0,batch=100000)
+        return {'ok':True,'blocks':reclaimed['deleted'],'bytes_freed':reclaimed['bytes_freed'],
+                'gc_skipped':reclaimed['skipped']}
 
     @app.post('/api/rooms/{room}/join')
     def join_room(room:str,user=Depends(authenticate)):
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            if not c.execute('SELECT 1 FROM rooms WHERE id=?',(room,)).fetchone():raise HTTPException(404,'房间不存在')
+            current=c.execute('SELECT preremove_until FROM rooms WHERE id=?',(room,)).fetchone()
+            if not current:raise HTTPException(404,'房间不存在')
+            if current['preremove_until']:raise HTTPException(410,'此房间正在等待删除，不能加入')
             if not c.execute('SELECT 1 FROM members WHERE room=? AND actor=?',(room,user['name'])).fetchone():
                 c.execute('INSERT INTO members VALUES (?,?)',(room,user['name']))
         return {'ok':True}
@@ -707,6 +770,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             r=c.execute('SELECT * FROM rooms WHERE id=?',(room,)).fetchone()
+            if not r:raise HTTPException(404,'房间不存在')
+            if r['preremove_until']:raise HTTPException(410,'此房间正在等待删除，不能修改成员')
             role=room_role(c,room,user,r)
             if body.role not in ('member','admin','remove'):
                 raise ValueError('无效的实例权限')
@@ -800,6 +865,9 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         return {"version":store.commit(room,user["name"],body.token,body.epoch,body.parent,body.manifest)}
 
     def recovery_permission(c,room,actor,ticket):
+        current=c.execute('SELECT preremove_until FROM rooms WHERE id=?',(room,)).fetchone()
+        if not current or current['preremove_until']:
+            raise HTTPException(410,'此房间正在等待删除，不能提交恢复候选')
         token=hashlib.sha256(ticket.encode()).hexdigest()
         if not c.execute('SELECT 1 FROM recovery_uploads WHERE id=? AND room=? AND actor=? AND expires>?',(token,room,actor,time.time())).fetchone():
             raise HTTPException(403,'恢复上传凭据已失效')
@@ -809,7 +877,9 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
         ticket=secrets.token_urlsafe(32)
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            if not c.execute('SELECT 1 FROM rooms WHERE id=?',(room,)).fetchone():raise HTTPException(404,'房间不存在')
+            current=c.execute('SELECT preremove_until FROM rooms WHERE id=?',(room,)).fetchone()
+            if not current:raise HTTPException(404,'房间不存在')
+            if current['preremove_until']:raise HTTPException(410,'此房间正在等待删除，不能提交恢复候选')
             c.execute('DELETE FROM recovery_uploads WHERE expires<? OR (room=? AND actor=?)',(time.time(),room,user['name']))
             c.execute('INSERT INTO recovery_uploads VALUES (?,?,?,?)',(hashlib.sha256(ticket.encode()).hexdigest(),room,user['name'],time.time()+3600))
         return {'ticket':ticket}

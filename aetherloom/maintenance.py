@@ -5,8 +5,85 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
+
+
+ROOM_CHILDREN = (
+    "room_rules", "visits", "notes", "retention", "read_holds",
+    "room_events", "editions", "members", "managers", "room_settings",
+    "launch_reservations", "retained_versions", "recovery_uploads",
+)
+
+
+def _existing_tables(c):
+    """Return the current schema's tables for both SQLite and the MySQL adapter."""
+    if isinstance(c, sqlite3.Connection):
+        return {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    rows = c.execute("SHOW TABLES").fetchall()
+    return {next(iter(row.values())) for row in rows if row}
+
+
+def _delete_room_rows(c, room):
+    tables = _existing_tables(c)
+    if "note_reads" in tables and "notes" in tables:
+        c.execute("DELETE FROM note_reads WHERE note IN (SELECT id FROM notes WHERE room=?)", (room,))
+    for table in ROOM_CHILDREN:
+        if table in tables:
+            c.execute("DELETE FROM " + table + " WHERE room=?", (room,))
+    c.execute("DELETE FROM versions WHERE room=?", (room,))
+    c.execute("DELETE FROM rooms WHERE id=?", (room,))
+
+
+def purge_expired_rooms(store, *, now=None):
+    """Permanently remove rooms whose 12-hour recovery window elapsed."""
+    now = store.clock() if now is None else now
+    removed=[]
+    with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        tables = _existing_tables(c)
+        rows=c.execute("SELECT id FROM rooms WHERE preremove_until IS NOT NULL AND preremove_until<=?",(now,)).fetchall()
+        for row in rows:
+            room=row[0]
+            active=c.execute("SELECT 1 FROM rooms WHERE id=? AND token IS NOT NULL AND expires>?",(room,now)).fetchone()
+            reservation=(c.execute("SELECT 1 FROM launch_reservations WHERE room=? AND expires>?",(room,now)).fetchone()
+                         if "launch_reservations" in tables else None)
+            recovery=(c.execute("SELECT 1 FROM recovery_uploads WHERE room=? AND expires>?",(room,now)).fetchone()
+                      if "recovery_uploads" in tables else None)
+            if active or reservation or recovery:
+                continue
+            _delete_room_rows(c,room)
+            removed.append(room)
+    if removed:
+        gc=collect(store,grace=0,batch=100000)
+        return {"rooms":len(removed),"blocks":gc["deleted"],"bytes_freed":gc["bytes_freed"],"skipped":gc["skipped"]}
+    return {"rooms":0,"blocks":0,"bytes_freed":0,"skipped":False}
+
+
+def prune_orphan_versions(store):
+    """Reclaim version manifests left behind by the pre-Preremove delete route."""
+    removed=[]
+    now=store.clock()
+    with store.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        tables = _existing_tables(c)
+        rows=c.execute("SELECT DISTINCT v.room FROM versions v LEFT JOIN rooms r ON r.id=v.room WHERE r.id IS NULL").fetchall()
+        for row in rows:
+            room=row[0]
+            if "recovery_uploads" in tables and c.execute("SELECT 1 FROM recovery_uploads WHERE room=? AND expires>?",(room,now)).fetchone():
+                continue
+            if "note_reads" in tables and "notes" in tables:
+                c.execute("DELETE FROM note_reads WHERE note IN (SELECT id FROM notes WHERE room=?)",(room,))
+            for table in ROOM_CHILDREN:
+                if table in tables:
+                    c.execute("DELETE FROM "+table+" WHERE room=?",(room,))
+            c.execute("DELETE FROM versions WHERE room=?",(room,))
+            removed.append(room)
+    if removed:
+        gc=collect(store,grace=0,batch=100000)
+        return {"rooms":len(removed),"blocks":gc["deleted"],"bytes_freed":gc["bytes_freed"],"skipped":gc["skipped"]}
+    return {"rooms":0,"blocks":0,"bytes_freed":0,"skipped":False}
 
 
 def collect(store, *, grace=3600, batch=1024, dry_run=False, verify=False):
@@ -96,10 +173,19 @@ def prune_account_records(store):
 
 
 async def worker(store):
+    try:
+        orphaned=await asyncio.to_thread(prune_orphan_versions,store)
+        if orphaned["bytes_freed"]:
+            logging.getLogger("aetherloom").info("Legacy room cleanup reclaimed %s bytes in %s blocks",orphaned["bytes_freed"],orphaned["blocks"])
+    except Exception:
+        logging.getLogger("aetherloom").exception("Legacy room cleanup stopped without changing authority")
     while True:
-        await asyncio.sleep(max(60,int(os.environ.get('AETHERLOOM_GC_INTERVAL','600'))))
+        await asyncio.sleep(max(30,min(60,int(os.environ.get('AETHERLOOM_GC_INTERVAL','600')))))
         try:
             await asyncio.to_thread(prune_account_records,store)
+            expired=await asyncio.to_thread(purge_expired_rooms,store)
+            if expired["rooms"]:
+                logging.getLogger("aetherloom").info("Preremove expired: removed %s rooms and reclaimed %s bytes in %s blocks",expired["rooms"],expired["bytes_freed"],expired["blocks"])
             result=await asyncio.to_thread(collect,store,grace=max(0,int(os.environ.get('AETHERLOOM_GC_GRACE','3600'))))
             if result["deleted"]:
                 logging.getLogger("aetherloom").info("Cloud GC reclaimed %s bytes in %s blocks",result["bytes_freed"],result["deleted"])
