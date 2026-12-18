@@ -384,7 +384,12 @@ window.Loom=(()=>{
   else if(waiting&&!task.active){el("task-status").textContent=tr("就绪后加入|Join when ready|準備完了後に参加");el("task-percent").textContent="•••"}
   const barEl=el("cx-meter");
   if(visible)barEl.hidden=p.percent==null||!!fail||!!(waiting&&!task.active);
-  if(visible&&!barEl.hidden)barEl.style.width=Math.max(0,Math.min(100,p.percent))+"%";
+  if(visible){
+   const pct=barEl.hidden?0:Math.max(0,Math.min(100,p.percent));
+   island.toggleAttribute("data-busy",barEl.hidden&&!fail);
+   island.style.setProperty("--pct",pct);
+   barEl.style.width=pct+"%";
+  }
   if(p.rate&&!el("task-detail").textContent.includes("/s")){
    el("task-detail").textContent+=(el("task-detail").textContent?"  ·  ":"")+fmt(p.rate)+"/s"+(p.eta!=null?"  ·  ≈ "+p.eta+"s":"");
    el("task-detail").hidden=false;

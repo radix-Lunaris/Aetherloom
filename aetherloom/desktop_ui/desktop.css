@@ -825,8 +825,9 @@ body:has(#task-progress:not([hidden])) .page::after {content:"";display:block;he
 #task-progress {
   --signal:color-mix(in srgb,var(--accent) 72%,var(--text));
   position:fixed;bottom:20px;left:50%;translate:-50% 0;z-index:21;
-  width:min(638px,72vw);max-width:calc(100vw - 32px);
-  padding:15px 22px 15px 17px;display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:16px;
+  width:min(484px,75vw);max-width:calc(100vw - 32px);
+  --dial-end:color-mix(in srgb,var(--accent) 32%,#25c3ad);
+  padding:10px 15px 10px 22px;display:grid;grid-template-columns:minmax(0,1fr) 68px;align-items:center;gap:19px;
   cursor:pointer;isolation:isolate;border-radius:26px;border:1px solid var(--line-strong);
   background:radial-gradient(ellipse 45% 160% at 0% 0%,var(--accent-soft),transparent),
     color-mix(in srgb,var(--surface-strong) 93%,transparent);
@@ -838,32 +839,42 @@ body:has(#task-progress:not([hidden])) .page::after {content:"";display:block;he
 #task-progress:focus-visible {outline:2px solid var(--signal);outline-offset:3px}
 #task-progress.cx-failure {--signal:var(--danger)}
 #task-progress[data-stage=done] {--signal:var(--mint)}
-.task-emblem {position:relative;display:grid;place-items:center;aspect-ratio:1;border-radius:50%;color:var(--signal);background:color-mix(in srgb,currentColor 10%,transparent)}
-.task-emblem .icon {width:21px;height:21px;stroke-width:1.8}
-.task-orbit {position:absolute;inset:0;fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:2;stroke-dasharray:24 8 3 65}
-.cx-failure .task-orbit,#task-progress[data-stage=done] .task-orbit {stroke-dasharray:100;opacity:.45}
-.task-progress-header {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.task-progress-header {display:flex;align-items:center;gap:8px}
+.task-progress-header .icon {color:var(--signal);height:18px;width:18px;stroke-width:2;flex:none}
+.task-dial {display:grid;place-items:center;position:relative;aspect-ratio:1;color:var(--signal)}
+.task-dial svg {position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-width:4}
+.dial-base {stroke:var(--line)}
+.dial-ticks {stroke:currentColor;stroke-width:1.6;stroke-dasharray:.25 4.75;opacity:.48}
+.dial-fill {stroke:url(#task-ink);stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--pct,0))}
+.dial-tip {transform-origin:34px 34px;transform:rotate(calc(var(--pct,0) * 2.7deg));fill:var(--surface-strong);stroke:currentColor;stroke-width:1.8}
+#task-progress[data-busy] .dial-tip,#task-progress.cx-failure .dial-tip {display:none}
+#task-progress[data-busy] .dial-fill {stroke-dasharray:22 200;stroke-dashoffset:-39}
+#task-progress.cx-failure .dial-fill {stroke:var(--danger);stroke-dasharray:none}
+#task-progress[data-stage=done] .dial-fill {stroke:var(--mint)}
+#task-percent:empty::after {content:"···";font-size:19px;letter-spacing:2px}
 #task-status {font-size:14px;line-height:1.5;font-weight:620;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#task-percent {color:var(--signal);font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+#task-percent {position:relative;letter-spacing:-.03em;color:var(--signal);font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 #task-detail,#cx-wait {margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #cx-wait {justify-content:space-between}
 #cx-wait button {min-height:28px;padding:4px 11px;border-radius:15px}
 .cx-track {background:var(--line);border-radius:6px;height:5px;margin-top:10px;overflow:hidden}
 #cx-meter,.cx-track:has([hidden])::before {display:block;height:100%;border-radius:inherit;position:relative;overflow:hidden;
-  background:linear-gradient(90deg,var(--signal),var(--accent) 55%,color-mix(in srgb,var(--accent) 32%,#36d6be))}
+  background:linear-gradient(90deg,var(--signal),var(--accent) 55%,var(--dial-end))}
 .cx-track:has([hidden])::before {content:"";width:38%}
 #cx-meter::after {content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 28%,#fff8,transparent 72%)}
 #progress {position:absolute;width:1px;height:1px;clip-path:inset(50%)}
 #task-progress.cx-failure .cx-track,#task-progress:has(#cx-wait:not([hidden])) .cx-track {display:none}
 @media(prefers-reduced-motion:no-preference){
   #task-progress:not([hidden]) {animation:island-in .46s cubic-bezier(.19,1,.34,1)}
-  #task-progress:not(.cx-failure,[data-stage=done]) .task-orbit {animation:task-orbit 1.65s linear infinite}
+  .dial-fill {transition:stroke-dashoffset .47s cubic-bezier(.24,.65,.35,1)}
+  .dial-tip {transition:transform .47s cubic-bezier(.24,.65,.35,1)}
+  #task-progress[data-busy] .dial-fill {animation:dial-scan 1.55s ease-in-out infinite alternate}
   #cx-meter {transition:width .47s cubic-bezier(.24,.65,.35,1)}
   #cx-meter::after {animation:island-sheen 2.3s ease-in-out infinite}
   .cx-track:has([hidden])::before {animation:island-sweep 1.55s ease-in-out infinite alternate}
 }
 @keyframes island-in {from{opacity:0;transform:translateY(22px) scale(.92)}70%{transform:translateY(-2px) scale(1.005)}}
-@keyframes task-orbit {to{transform:rotate(360deg)}}
+@keyframes dial-scan {from{stroke-dashoffset:0}to{stroke-dashoffset:-78}}
 @keyframes island-sheen {from{transform:translateX(-100%)}75%,to{transform:translateX(100%)}}
 @keyframes island-sweep {to{transform:translateX(163%)}}
 
