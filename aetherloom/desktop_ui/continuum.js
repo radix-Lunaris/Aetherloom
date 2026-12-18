@@ -335,16 +335,60 @@ window.Loom=(()=>{
   openTask=dialog(tr("任务详情|Task details|タスク詳細"),"AETHERLOOM   /   TASKS");
   updateTask(state.task)
  }
+ // Only nudge controls that were visible when the island appeared or resized.
+ // Observing geometry (not task ticks) keeps manual scrolling under user control.
+ if(desktop){
+  const home=document.getElementById("home"),island=document.getElementById("task-progress");
+  const observer=new ResizeObserver(()=>{
+   if(!home.clientHeight||island.hidden||state?.login_pending)return;
+   const bottom=home.querySelector(".launch-grid").getBoundingClientRect().bottom;
+   const overlap=bottom-island.offsetTop+14;
+   if(overlap>0&&bottom<=home.getBoundingClientRect().bottom+16){
+    home.scrollBy({top:Math.ceil(overlap),behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+   }
+  });
+  observer.observe(home);
+  observer.observe(island);
+ }
+ let exitAnimation;
+ function taskVisibility(island,visible){
+  if(visible){
+   exitAnimation?.cancel();exitAnimation=null;
+   island.hidden=false;
+  }else if(!island.hidden&&!exitAnimation){
+   if(matchMedia("(prefers-reduced-motion: reduce)").matches){island.hidden=true;return}
+   exitAnimation=island.animate([{opacity:1,transform:"none"},{opacity:0,transform:"translateY(14px) scale(.96)"}],
+    {duration:230,easing:"ease-in",fill:"forwards"});
+   exitAnimation.onfinish=event=>{
+    if(exitAnimation!==event.target)return;
+    island.hidden=true;exitAnimation.cancel();exitAnimation=null;
+   };
+  }
+ }
  function updateTask(task){
   const island=el("task-progress"),p=task.progress||{},fail=task.failure?.error;
-  island.hidden=!task.active&&!fail&&!waiting;
-  island.classList.toggle("cx-failure",!!fail);
+  const visible=!!(task.active||fail||waiting);
+  taskVisibility(island,visible);
+  const stage=fail?"error":waiting&&!task.active?"wait":p.percent>=100?"done":p.operation||task.phase||"working";
+  const symbol=({error:"info",wait:"network",done:"check",download:"download",java:"download",upload:"cloud",recovery:"cloud",loading:"play"})[stage]||"instance";
+  if(visible&&island.dataset.stage!==stage){
+   if(island.dataset.stage&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    el("task-status").animate([{opacity:.3,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:230});
+   }
+   island.dataset.stage=stage;
+   el("task-symbol").setAttribute("href","#i-"+symbol);
+  }
+  if(visible)island.classList.toggle("cx-failure",!!fail);
+
   if(fail){el("task-status").textContent=tr("启动诊断|Diagnostics|診断")+" · "+fail;el("task-percent").textContent="↗"}
   else if(waiting&&!task.active){el("task-status").textContent=tr("就绪后加入|Join when ready|準備完了後に参加");el("task-percent").textContent="•••"}
   const barEl=el("cx-meter");
-  barEl.hidden=p.percent==null||!!fail;
-  if(!barEl.hidden)barEl.style.width=Math.min(100,p.percent)+"%";
-  if(p.rate&&!el("task-detail").textContent.includes("/s")){el("task-detail").textContent+="  ·  "+fmt(p.rate)+"/s  ·  ≈ "+p.eta+"s";el("task-detail").hidden=false}
+  if(visible)barEl.hidden=p.percent==null||!!fail||!!(waiting&&!task.active);
+  if(visible&&!barEl.hidden)barEl.style.width=Math.max(0,Math.min(100,p.percent))+"%";
+  if(p.rate&&!el("task-detail").textContent.includes("/s")){
+   el("task-detail").textContent+=(el("task-detail").textContent?"  ·  ":"")+fmt(p.rate)+"/s"+(p.eta!=null?"  ·  ≈ "+p.eta+"s":"");
+   el("task-detail").hidden=false;
+  }
   if(!openTask?.d.open)return;
   const {main,d}=openTask;
   if(main.matches(":has(button:focus,button:hover)"))return;
@@ -418,5 +462,5 @@ window.Loom=(()=>{
   api("panel/version-gate").then(paint).catch(e=>info.textContent=e.message);
 
  }
- return {detail,roomCard,desktopTick,primary,quality,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
+ return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
 })();

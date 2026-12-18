@@ -220,9 +220,14 @@
             <div class="form-grid">
               <label>界面主题<select name="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select></label>
               <label>版本隔离<select name="isolation"><option value="auto">自动</option><option value="on">开启</option><option value="off">关闭</option></select></label>
-              <label class="field-span memory-field"><span>最大内存 <output id="memory-value"></output></span><input id="memory-slider" type="range" min="512" step="1"></label>
-              <label>手动输入内存（MiB）<input name="memory" type="number" min="512" step="1" required></label>
-              <div id="memory-presets" class="bar memory-presets"><button type="button" data-memory="4096">4 GiB</button><button type="button" data-memory="8192">8 GiB</button><button type="button" data-memory="12288">12 GiB</button><button type="button" data-memory="16384">16 GiB</button></div>
+              <div class="field-span memory-field">
+                <div class="memory-head"><label for="memory-slider">最大内存</label><output id="memory-value" for="memory-slider"><strong></strong><small></small></output></div>
+                <div class="memory-scale"><input id="memory-slider" type="range" min="512" step="1"><div class="memory-ruler" aria-hidden="true"></div></div>
+                <div class="memory-controls">
+                  <label class="memory-entry"><input name="memory" type="number" aria-label="手动输入内存（MiB）" min="512" step="1" required><span>MiB</span></label>
+                  <div id="memory-presets" class="bar memory-presets"><button type="button" data-memory="4096">4 GiB</button><button type="button" data-memory="8192">8 GiB</button><button type="button" data-memory="12288">12 GiB</button><button type="button" data-memory="16384">16 GiB</button></div>
+                </div>
+              </div>
               <label class="field-span">运行目录<input name="run" placeholder="自动使用实例隔离目录或游戏根目录"></label>
               <div><label>实例图标</label><input name="icon" type="hidden"><button id="choose-icon" type="button">选择图标</button></div>
               <label>主题强调色<input name="accent" type="color" value="#6252bd"></label>
@@ -280,9 +285,15 @@
   </div>
 
   <section id="task-progress" role="button" tabindex="0" hidden aria-label="任务进度">
+    <div class="task-emblem" aria-hidden="true">
+      <svg viewBox="0 0 44 44" class="task-orbit"><circle cx="22" cy="22" r="20" pathLength="100"/></svg>
+      <svg class="icon"><use id="task-symbol" href="#i-instance"/></svg>
+    </div>
+    <div class="task-copy">
     <div class="task-progress-header"><strong id="task-status"></strong><output id="task-percent"></output></div>
     <p id="task-detail" hidden></p>
     <div id="cx-wait" hidden></div><div class="cx-track"><div id="cx-meter" hidden></div></div><progress id="progress" max="100" aria-label="启动或同步进度"></progress>
+    </div>
   </section>
   <dialog id="online-confirm" aria-labelledby="online-confirm-title" aria-describedby="online-confirm-world online-confirm-note">
     <h2 id="online-confirm-title">确认在线启动当前世界？</h2>

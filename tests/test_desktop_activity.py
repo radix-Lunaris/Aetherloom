@@ -1,3 +1,5 @@
+import json
+import time
 import queue
 import tempfile
 import threading
@@ -83,6 +85,81 @@ class DesktopActivityTests(unittest.TestCase):
                 return True
             time.sleep(0.005)
         return False
+
+    def login_fixture(self):
+        c = self.desktop
+        url = "https://launcher.example"
+        root = str(c.directory)
+        c.data.update(root=root, version="demo", desktop_role="alex",
+                      desktop_roles={"alex": {"name": "Alex"}, "luna": {"name": "Luna"}},
+                      instance_rooms={root + "|demo": "world"},
+                      room_roles={url + "|member|world": "luna"})
+        c.account_file.write_bytes(b"remembered")
+        saved = json.dumps({"url": url, "token": "test"}).encode()
+        room = dict(id="world", name="Cloud Garden", environment="1.21.1", membership_role="member")
+        def respond(path, *args, **kwargs):
+            return {"/api/me": {"uid": "member", "name": "member"},
+                    "/api/login": {"token": "test"}, "/api/rooms": [room],
+                    "/api/rooms/world/presence": {"online": 1}}[path]
+        api = unittest.mock.Mock(url=url, side_effect=respond)
+        for target, options in [("API", dict(return_value=api)), ("dpapi", dict(return_value=saved)),
+                                ("describe", dict(return_value={"minecraft": "1.21.1"}))]:
+            active = patch("aetherloom.web_desktop." + target, **options)
+            active.start()
+            self.addCleanup(active.stop)
+        return api, room
+
+    def wait_login(self):
+        deadline = time.monotonic() + 3
+        while self.desktop.job and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertIsNone(self.desktop.job)
+        return self.desktop.snapshot()
+
+    def test_remembered_login_recalls_bound_room_before_any_poll(self):
+        api, _ = self.login_fixture()
+        self.desktop._restore()
+        snapshot = self.wait_login()
+        self.assertFalse(snapshot["login_pending"])
+        self.assertFalse(snapshot["room_restore_pending"])
+        self.assertEqual(snapshot["room"], "world")
+        self.assertEqual(snapshot["role"], "luna")
+        self.assertEqual(snapshot["bindings"]["world"]["version"], "demo")
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["/api/me", "/api/rooms"])
+
+    def test_manual_login_also_restores_without_opening_rooms_page(self):
+        api, _ = self.login_fixture()
+        self.desktop._login(dict(url=api.url, username="member", password="test"))
+        self.assertEqual(self.wait_login()["room"], "world")
+
+    def test_temporary_room_failure_retries_after_busy_refresh(self):
+        api, _ = self.login_fixture()
+        original = api.side_effect
+        api.side_effect = [original("/api/me"), TimeoutError("busy")]
+        c = self.desktop
+        c._restore()
+        snapshot = self.wait_login()
+        self.assertTrue(snapshot["room_restore_pending"])
+        self.assertIsNone(snapshot["room"])
+        self.assertTrue(c.account_file.exists())
+        api.side_effect = original
+        c.job = object()
+        c._refresh({})
+        self.assertTrue(c.room_restore_pending)
+        c.job = None
+        c._refresh({})
+        self.assertEqual(c.snapshot()["room"], "world")
+        self.assertFalse(c.room_restore_pending)
+
+    def test_stale_room_membership_never_activates_old_binding(self):
+        _, room = self.login_fixture()
+        room["membership_role"] = None
+        self.desktop.data["selected_room"] = "world"
+        self.desktop._restore()
+        snapshot = self.wait_login()
+        self.assertFalse(snapshot["room"])
+        self.assertFalse(snapshot["room_restore_pending"])
+        self.assertEqual(snapshot["role"], "alex")
 
     def test_revoked_session_clears_account_rooms_and_remembered_token(self):
         controller=self.desktop

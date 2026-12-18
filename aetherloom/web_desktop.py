@@ -54,6 +54,8 @@ class Desktop:
         self.user = None
         self.login_error = None
         self.login_attempt = 0
+        self.login_pending = False
+        self.room_restore_pending = False
         self.session_notice = ""
         self.ban_notice = None
         self.rooms = []
@@ -202,7 +204,9 @@ class Desktop:
                         version=self.data.get("version",""), roles=self.data["desktop_roles"], faces=self.faces,
                         instance_icons={v["id"]:self.data.get("local_profiles",{}).get(self.data.get("root","")+"|"+v["id"],{}).get("icon")
                                         for v in self.versions},
-                        role=self.data.get("desktop_role"), room=self.data.get("selected_room"), rooms=self.rooms,
+                        role=self.data.get("desktop_role"), rooms=self.rooms,
+                        room=self.data.get("selected_room") if self.user and not self.room_restore_pending else None,
+                        login_pending=self.login_pending, room_restore_pending=self.room_restore_pending,
                         bound=list(self.data.get("room_bindings",{})), user=self.user, message=self.message,
                         login_error=self.login_error, session_notice=self.session_notice,
                         ban_notice=self.ban_notice if not self.job else None,
@@ -319,7 +323,8 @@ class Desktop:
             for key in OPTIONS:
                 defaults = {"java_mode":"auto","memory":4096,"fullscreen":"0","isolation":"auto"}
                 self.data[key] = profile.get(key,defaults.get(key,""))
-            self._restore_instance_room()
+            if not self.room_restore_pending:
+                self._restore_instance_room()
             self._save()
 
     def _select_root(self, body):
@@ -416,19 +421,45 @@ class Desktop:
         parts = urlsplit(value)
         return parts.scheme == "https" and parts.hostname and not (parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"))
 
+    @staticmethod
+    def _login_state(api):
+        # Fetch in the existing login worker, outside the snapshot lock. A
+        # temporary directory failure must not invalidate a verified account.
+        user = api("/api/me")
+        try:
+            rooms = api("/api/rooms", timeout=5)
+        except (OSError, ValueError) as error:
+            if isinstance(error, APIError) and error.status == 401:
+                raise
+            rooms = None
+        return api, user, rooms
+
     def _accept_login(self, result):
-        api,self.user = result
+        api, self.user = result[:2]
+        rooms = result[2] if len(result) > 2 else None
+        self.login_pending = False
+        self.room_restore_pending = True
+        self.rooms = []
+        self.missing_role = None
         self.api = api
         api.on_unauthorized = lambda detail=None: self._revoke_local(api,detail)
         self.session_notice = ""
         self.ban_notice = None
         self.login_error = None
+        if len(result) > 2:
+            self.data["url"] = api.url
+            if rooms is not None:
+                self.rooms = rooms
+                self._restore_instance_room()
+            self._save()
 
     def _clear_login(self):
         if self.popup:
             self.popup.destroy()
             self.popup=None
         self.api = self.user = None
+        self.login_pending = self.room_restore_pending = False
+        self.missing_role = None
         self.rooms = []
         self.presence_room = self.presence_count = None
         self.login_error = None
@@ -464,16 +495,15 @@ class Desktop:
         with self.lock:
             self._idle()
             self.login_error = None
+            self.login_pending = True
             self.login_attempt += 1
             attempt = self.login_attempt
         def login():
             result = API(url,"")("/api/login",{"username":body["username"],"password":body["password"],"remember":bool(body.get("remember"))})
             api = API(url,result["token"])
-            return api,api("/api/me")
+            return self._login_state(api)
         def done(result):
             self._accept_login(result)
-            self.data["url"] = url
-            self._save()
             if body.get("remember"):
                 value = dpapi(json.dumps({"url":url,"token":self.api.token}).encode())
                 temp = self.account_file.with_suffix(".tmp")
@@ -483,6 +513,7 @@ class Desktop:
                 self.account_file.unlink(missing_ok=True)
             self._note("软件账号已登录")
         def failed(error):
+            self.login_pending = False
             self.login_error = dict(message=safe(str(error)), attempt=attempt)
             if isinstance(error,APIError) and isinstance(error.detail,dict) and error.detail.get("code")=="account_banned":
                 self.login_error.update(code="account_banned", reason=error.detail.get("reason"),
@@ -492,13 +523,15 @@ class Desktop:
     def _restore(self):
         if not self.account_file.is_file():
             return
+        self.login_pending = True
         def restore():
             saved = json.loads(dpapi(self.account_file.read_bytes(),True))
             if not self._server_url(saved["url"]):
                 raise ValueError("保存的服务器地址无效")
             api = API(saved["url"],saved["token"])
-            return api,api("/api/me")
+            return self._login_state(api)
         def failed(error):
+            self.login_pending = False
             if isinstance(error, APIError) and error.status == 401 and self.api is None:
                 self._clear_login()
                 detail = error.detail
@@ -539,10 +572,9 @@ class Desktop:
             with self.lock:
                 if self.api is not api:
                     return
-                first_room_refresh = not self.rooms
                 self.rooms = rooms
                 self.user = user
-                if first_room_refresh and not self.job and not self.process:
+                if self.room_restore_pending and not self.job and not self.process:
                     self._restore_instance_room()
                     self._save()
                 selected=self.data.get("selected_room")
@@ -551,7 +583,7 @@ class Desktop:
                     self._save()
                 room = self.phase.get("room") if self.session else self.data.get("selected_room")
                 previous = self.presence_room
-                bound = room in self.data.get("room_bindings",{})
+                bound = not self.room_restore_pending and room in self.data.get("room_bindings",{})
             if previous and previous != room:
                 try:
                     api("/api/rooms/"+previous+"/presence",{"device":self.presence_device,"active":False})
@@ -668,6 +700,8 @@ class Desktop:
     def _restore_instance_room(self):
         if not self.api:
             return
+        self.room_restore_pending = False
+        self.missing_role = None
         room_id = self.data.get("instance_rooms", {}).get(self._profile_key())
         if not room_id:
             room_id = next((room for room, binding in self.data.get("room_bindings", {}).items()
@@ -679,8 +713,8 @@ class Desktop:
             try:
                 self._bind_room(room)
                 self._recall(room["id"])
-            except ValueError:
-                pass
+            except (ValueError, OSError, KeyError) as error:
+                self._note("未恢复上次的房间绑定 · " + safe(str(error)))
 
     def _select_room(self, body):
         self._bind(body)
@@ -712,6 +746,7 @@ class Desktop:
         per_instance[room_id] = binding
         self.data.setdefault("instance_rooms", {})[self._profile_key()] = room_id
         self.data["selected_room"] = room_id
+        self.room_restore_pending = False
 
     def _bind(self, body):
         self._authenticated()
@@ -953,6 +988,8 @@ class Desktop:
         def done(room):
             self.data.setdefault("room_bindings",{})[room] = dict(binding,world=str(world))
             self.data["selected_room"] = room
+            self.data.setdefault("instance_rooms", {})[self._profile_key()] = room
+            self.room_restore_pending = False
             self._save()
             self._note("共同存档发布成功")
         self._work(publish,done)

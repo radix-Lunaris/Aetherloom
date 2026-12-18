@@ -288,7 +288,10 @@ function drawTask(task){
   details.push(progress.done+" / "+progress.total+" "+t(progress.unit==="files"?"个文件":"个数据块"));
  }
  if(task.pid!=null)details.push(t("游戏进程 {pid} 已启动").replace("{pid}",task.pid));
- el("task-progress").hidden=!task.active;
+ if(!task.active&&!task.failure?.error&&!Loom.isWaiting()){
+  Loom.updateTask(task);
+  return;
+ }
  el("task-status").textContent=title;
  el("task-detail").textContent=details.join(" · ");
  el("task-detail").hidden=!details.length;
@@ -349,7 +352,9 @@ function draw(){
  patch("rooms",[state.rooms.map(({expires,...room})=>room),state.bindings,state.room,state.user?.uid,state.user?.lab,state.root,state.version],drawRooms);
  const roomBinding=state.bindings[state.room];
  const room=state.user&&roomBinding?.root===state.root&&roomBinding?.version===state.version&&state.rooms.find(r=>r.id===state.room&&r.membership_role);
- el("quick-room").textContent=(room?(room.name||room.id):t("未绑定"))+" ▸";el("quick-room").classList.toggle("unbound",!room);
+ const pending=state.login_pending||state.room_restore_pending;
+ el("quick-room").textContent=(pending?Loom.tr("正在恢复房间…|Restoring room…|ルームを復元中…"):room?(room.name||room.id):t("未绑定"))+" ▸";
+ el("quick-room").classList.toggle("unbound",!room&&!pending);
  el("status").textContent=t(state.network.phase.message&&state.busy?state.network.phase.message:state.message);
  patch("task",state.task,()=>drawTask(state.task));
  const natButton=document.querySelector('[data-action=nat]');
@@ -357,10 +362,12 @@ function draw(){
  natButton.textContent=t(natButton.disabled?"测量中…":"测量 NAT");
  document.querySelector('[data-action=offline]').disabled=state.busy;
  Loom.desktopTick(room);
+ if(pending)document.querySelector('[data-action=online]').disabled=true;
  patch("settings",[state.settings,state.version,state.root],()=>{
   const form=el("settings-form"),mem=form.elements.memory;
   mem.max=Math.max(512,Math.min(65536,state.physical_memory));
   el("memory-slider").max=mem.max;
+  drawMemoryRuler(Number(mem.max));
   document.querySelectorAll("[data-memory]").forEach(b=>b.disabled=Number(b.dataset.memory)>Number(mem.max));
   formValues(form,{...state.settings,theme:state.settings.theme||"system",java_mode:state.settings.java_mode||"auto",isolation:state.settings.isolation||"auto",icon:state.settings.icon||"",accent:state.settings.accent||"#6252bd",background_opacity:state.settings.background_opacity??"",log_level:state.settings.log_level||"INFO",fullscreen:state.settings.fullscreen||"0"});
   theme(state.settings.theme);
@@ -491,11 +498,33 @@ el("skin-form").onsubmit=async e=>{
 el("unlink").onclick=()=>call("skin",{unlink:true});
 el("settings-form").onsubmit=e=>{e.preventDefault();call("settings",bodyOf(e.target));};
 const settings=el("settings-form").elements;
+function drawMemoryRuler(max){
+ const ruler=document.querySelector(".memory-ruler");
+ ruler.replaceChildren();
+ const step=2**Math.ceil(Math.log2(Math.max(1,max/5120)))*1024;
+ const marks=[512];
+ for(let mb=step;mb<max;mb+=step){
+  if(mb-512>(max-512)*.12&&max-mb>(max-512)*.14)marks.push(mb);
+ }
+ if(max>512)marks.push(max);
+ for(const mb of marks){
+  const tick=node("span",Number((mb/1024).toFixed(2))+" GiB");
+  tick.style.left=(mb-512)/Math.max(1,max-512)*100+"%";
+  ruler.append(tick);
+ }
+}
 function displayMemory(value){
+ const slider=el("memory-slider"),max=Number(slider.max),min=Number(slider.min);
  const mb=Number(value);
- if(mb<512||mb>Number(settings.memory.max))return;
- el("memory-slider").value=mb;
- el("memory-value").textContent=mb+" MiB ("+Number((mb/1024).toFixed(2))+" GiB)";
+ if(!Number.isInteger(mb)||mb<min||mb>max)return;
+ slider.value=mb;
+ const ratio=(mb-min)/Math.max(1,max-min);
+ slider.style.setProperty("--filled","calc("+ratio*100+"% + "+(9-18*ratio)+"px)");
+ const gib=Number((mb/1024).toFixed(2))+" GiB";
+ el("memory-value").querySelector("strong").textContent=gib;
+ el("memory-value").querySelector("small").textContent=mb+" MiB";
+ slider.setAttribute("aria-valuetext",mb+" MiB ("+gib+")");
+ document.querySelectorAll("[data-memory]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.memory)===mb)));
 }
 el("memory-slider").oninput=event=>{settings.memory.value=event.target.value;displayMemory(event.target.value);};
 settings.memory.oninput=event=>displayMemory(event.target.value);
