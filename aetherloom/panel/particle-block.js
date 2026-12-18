@@ -11,6 +11,10 @@
     {origin:[-1,1,-1], u:[0,0,2], v:[0,-2,0], n:[-1,0,0]}
   ];
   const resolution=96;
+  // Match the compact login layout and phone landscape, never a resized mouse window.
+  const phone=matchMedia('(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px) and (max-width: 1000px)');
+  const regularBloom=[[1.5,.64],[8.6,.77],[20,.42]];
+  const phoneBloom=[[1.55,.39],[7.2,.47],[17,.21]];
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   function smooth(x){const t=clamp(x);return t*t*(3-2*t)}
   // Locations 18 and 19 store the unit tangent phase of each strand.
@@ -186,7 +190,7 @@
     const hero=canvas.hasAttribute('data-world');
     const interactive=hero||!!canvas.closest('.overview-hero');
     const stage=canvas.parentElement, pointer={x:0,y:0,active:false,id:null};
-    let points;
+    let points,compact=false;
     let width=0,height=0,dpr=1,scale=0,size=0,cloud,visible=false;
     let last=0,age=0,yaw=.69,frame=0,press=false,held=0,rest=0,cycle=0;
     const ripples=[];
@@ -534,14 +538,16 @@
       if(interactive&&!light){
         // Low-frequency bloom comes from the accumulated light, including
         // overlapping trails. No texture or solid faces under the points.
-        const w=Math.ceil(width/4),h=Math.ceil(height/4);
+        // Resolve the glow separately from the sharp particle cores.
+        const divisor=compact?2:4;
+        const w=Math.ceil(width/divisor),h=Math.ceil(height/divisor);
         if(haze.width!==w||haze.height!==h){haze.width=veil.width=w;haze.height=veil.height=h}
         diffuse.clearRect(0,0,w,h);
         diffuse.drawImage(canvas,0,0,w,h);
         ctx.save();ctx.globalCompositeOperation='lighter';
         // Blur the downsampled light buffer at multiple scales. Keep the
         // point cores crisp, with the brightest knots lighting the air.
-        for(const [sigma,gain] of [[1.5,.64],[8.6,.77],[20,.42]]){
+        for(const [sigma,gain] of (compact?phoneBloom:regularBloom)){
           blur.clearRect(0,0,w,h);blur.filter='blur('+sigma+'px)';
           blur.drawImage(haze,0,0);ctx.globalAlpha=gain;
           ctx.drawImage(veil,0,0,width,height);
@@ -572,18 +578,23 @@
       draw(dt);
       if(!pause)wake();
     }
-    new ResizeObserver(([entry])=>{
-      ({width,height}=entry.contentRect);
+    function resize(){
+      compact=hero&&phone.matches;
       // Supersample 1x screens and preserve high-DPI detail up to 3x.
       // Limit total pixel count so ultrawide panels keep a bounded buffer.
       const ratio=Math.max(devicePixelRatio||1,emit?1.5:1.25);
       dpr=Math.min(3,ratio,Math.sqrt(5400000/Math.max(1,width*height)));
       canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
       scale=Math.min(width,height)*(hero?.226:.252);
-      const target=hero?Math.max(70,Math.min(emit?168:100,Math.round(scale*.89))):Math.min(resolution+16,Math.max(42,Math.round(scale*1.5)));
+      const target=hero?Math.max(70,Math.min(emit?168:100,Math.round(scale*(compact?1.22:.89)))):Math.min(resolution+16,Math.max(42,Math.round(scale*1.5)));
       if(size!==target&&width&&height){size=target;spacing=1;slowFrames=0;cloud=model(size,hero);points=new Float32Array(size*size*6*7)}
       wake();
+    }
+    new ResizeObserver(([entry])=>{
+      ({width,height}=entry.contentRect);
+      resize();
     }).observe(canvas);
+    if(hero)phone.addEventListener('change',resize);
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();last=0;wake()});
     new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
