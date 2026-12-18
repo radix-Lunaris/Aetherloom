@@ -194,6 +194,18 @@
     let width=0,height=0,dpr=1,scale=0,size=0,cloud,visible=false;
     let last=0,age=0,yaw=.69,frame=0,press=false,held=0,rest=0,cycle=0;
     const ripples=[];
+    // The net motion between animation frames can be zero even when the
+    // mouse traced a curve. Retain a short, bounded polyline in CSS pixels.
+    const stroke=[];
+    let pressStart=0,lastGrip=0;
+    function sweep(x,y,dx,dy){
+      const prev=stroke[stroke.length-1];
+      if(prev && (stroke.length>=6 || (prev.length<12 && prev.dx*dx+prev.dy*dy>0))){
+        x=prev.x;y=prev.y;dx+=prev.dx;dy+=prev.dy;stroke.pop();
+      }
+      const length=Math.hypot(dx,dy);
+      if(length>.01)stroke.push({x,y,dx,dy,length,inv:1/(length*length)});
+    }
     // A lens refracts existing grains only. Keep its last centre while it
     // relaxes so leaving the canvas does not snap the particles back.
     const lens={x:0,y:0,amount:0};
@@ -205,7 +217,7 @@
       const grip=press&&orbit.moved;
       const gain=1-Math.exp(-(grip?19:5.2)*seconds);
       // Integrate every event between frames, then let the model coast.
-      const angular=1.08/(Math.max(seconds,.01)*scale);
+      const angular=(hero ? .115 : 1.08)/(Math.max(seconds,.01)*scale);
       const limit=value=>Math.max(-6,Math.min(6,value));
       orbit.vx+=(limit(-orbit.dx*angular)-orbit.vx)*gain;
       orbit.vy+=(limit(orbit.dy*angular)-orbit.vy)*gain;
@@ -233,8 +245,10 @@
     // while the button is held still. Waves remain anchored to the tap.
     const trail={x:0,y:0,vx:0,vy:0};
     function ripple(x,y){
+      // A tap creates a single physical wave. A second tap can overtake
+      // the first without adding a second painted ring over the model.
       ripples.push({x,y,start:age});
-      if(ripples.length>4)ripples.shift();
+      if(ripples.length>(hero?2:4))ripples.shift();
     }
     function wake() {
       if(!frame&&visible&&!document.hidden&&width&&height)frame=requestAnimationFrame(tick);
@@ -243,7 +257,7 @@
       if(pause||press===value)return;
       press=value;
       if(value){
-        held=0;
+        held=0;pressStart=performance.now();stroke.length=0;
         if(!pointer.active){
           pointer.x=trail.x=width/2;pointer.y=trail.y=height*(hero&&width>520?.43:.5);
           pointer.active=true;
@@ -259,7 +273,8 @@
       pointer.touch=e.pointerType==='touch';
       if(press&&pointer.id===e.pointerId){
         const dx=pointer.x-orbit.x,dy=pointer.y-orbit.y;
-        if(orbit.moved||dx*dx+dy*dy>16){
+        if(orbit.moved||dx*dx+dy*dy>(hero?49:16)){
+          if(hero)sweep(orbit.x,orbit.y,dx,dy);
           orbit.dx+=dx;orbit.dy+=dy;orbit.x=pointer.x;orbit.y=pointer.y;orbit.moved=true;
         }
       }
@@ -267,7 +282,10 @@
       pointer.active=true;
     }
     function release(commit=false) {
-      if(commit===true&&press&&!orbit.moved)ripple(orbit.x,orbit.y);
+      // Charging and then releasing, or losing capture, is not a tap.
+      const tap=!hero||pointer.id===null||performance.now()-pressStart<310;
+      if(commit===true&&tap&&press&&!orbit.moved)ripple(orbit.x,orbit.y);
+      if(commit!==true)stroke.length=0;
       pointer.id=null;pointer.active=false;hold(false);
     }
     if(interactive){
@@ -320,8 +338,8 @@
       const radius=Math.max(.55,Math.min(emit?1.59:2.14,scale/size*.97))*Math.sqrt(step);
       const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
       const lensRadius=Math.min(44,Math.max(14,scale*.205));
-      const grip=press?Math.max(36,scale*.95):lensRadius*1.85;
-      const reach=grip*(1-cube)+cube*lensRadius*(press?2.25:1.85),reach2=reach*reach;
+      const pulling=hero&&press;
+      const reach=press&&!hero?Math.max(36,scale*.95):lensRadius*1.85,reach2=reach*reach;
       const seconds=dt/60,drag=Math.exp(-6.5*seconds);
       const response=1-Math.exp(-14*seconds);
       const tx=hover?px-trail.x:0,ty=hover?py-trail.y:0;
@@ -331,7 +349,7 @@
       const flow=Math.min(1,scale*.87/(speed+.001));
       const travelX=trail.vx*flow,travelY=trail.vy*flow;
       const motionHeat=clamp(speed/scale*3);
-      const focusing=hover&&(!press||cube>.5)&&(!pointer.touch||press);
+      const focusing=hover&&(pulling||(!press&&!pointer.touch));
       if(focusing){
         lens.x=px;lens.y=py;
       }
@@ -340,20 +358,29 @@
       const bubble=lensRadius*smooth(lens.amount)*(1-.36*motionHeat)*(1-cube*(press?.06:.12));
       const influence=bubble*1.8;
       const holdStrength=press?smooth((held-.075)/.38):0;
-      const entrain=press ? 1.6+holdStrength*.72 : .52;
+      const entrain=press&&!hero ? 1.6+holdStrength*.72 : .52;
       // Advect only the grains crossed by the pointer. Closing the hand
       // without moving it should never press a large circular dent into a face.
       const slip=cube*Math.min(1,lensRadius/(speed+.01));
-      const slide=entrain*(1-cube)+slip*(press?1.24:.56);
+      const slide=entrain*(1-cube)+slip*.56;
       const sweepX=travelX*slide,sweepY=travelY*slide;
       const curl=1-.6*cube;
-      const waveScale=1-.67*cube;
+      // Heat follows the held particles, never the whole canvas. The
+      // moving lens is smaller than the swept area that pulls its wake.
+      const waveScale=scale*.215;
+      const gripRadius=lensRadius*(2.54+.38*holdStrength),grip2=gripRadius*gripRadius;
+      const strokePower=1/Math.max(1,stroke.reduce((sum,seg)=>sum+seg.length,0)/(gripRadius*1.55));
+      const waveSteps=Math.max(1,Math.ceil(seconds*90)),h=seconds/waveSteps;
+      const damping=Math.exp(-6.5*h);
+      lastGrip=pulling?Math.min(1,lastGrip+seconds*5):lastGrip*Math.exp(-6*seconds);
       const tiltHeat=1-.78*cube;
       const glintX=Math.cos(age*1.55),glintY=Math.sin(age*1.55);
       while(ripples.length&&age-ripples[0].start>1.6)ripples.shift();
       for(const w of ripples){
         const elapsed=age-w.start;
-        w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
+        w.speed=scale*(hero?3.04:3.55);
+        w.front=elapsed*w.speed;
+        w.strength=hero?clamp(1-elapsed/1.6):(1-elapsed/1.6)**1.4;
       }
       const span=Math.min(width*.439,scale*2.42);
       const txtCos=Math.cos(orbit.turn),txtSin=Math.sin(orbit.turn);
@@ -379,7 +406,7 @@
       const ci=Math.cos(incline),si=Math.sin(incline);
       const roll=.52+.23*Math.cos(age*.27)+orbit.turn*.35;
       const cr=Math.cos(roll),sr=Math.sin(roll);
-      const warmth=Math.max(orbit.heat*tiltHeat,scatter*.45);
+      const warmth=Math.max(orbit.heat*tiltHeat*(hero ? .14 : 1),scatter*.45);
       const ember=light?0:emit?warmth:Math.round(warmth*8)/8;
       const warm=light?copper:silk;
       if(hero){
@@ -387,11 +414,23 @@
         for(let j=0;j<440;j++){
           let x=(j*131.87+Math.sin(j+age*.36)*14)%width;
           let y=(j*67.07+height*2-age*(2+j%7)%height)%height;
-          ctx.globalAlpha=.18+.14*Math.sin(j+age);
+          // Sweep up the sparse background grains too. Only the part
+          // of a wave crossing the figure gets enough light to bloom.
+          let gain=0;
+          for(const w of ripples){
+            const rx=x-w.x,ry=y-w.y,r=Math.sqrt(rx*rx+ry*ry+.01);
+            const behind=w.front-r;
+            if(behind<=0)continue;
+            const lift=1-smooth(behind/(scale*(1.02+.14*Math.cos(j))));
+            const push=behind*lift/r;
+            x+=rx*push;y+=ry*push;
+            gain+=lift*w.strength*.52;
+          }
+          ctx.globalAlpha=clamp(.18+.14*Math.sin(j+age)+gain);
           ctx.fillRect(x,y,1+j%2,1+j%2);
         }
       }
-      for(const w of ripples){
+      if(!hero)for(const w of ripples){
         // The wake continues into the empty space beyond the silhouette.
         ctx.fillStyle=light?'#98541c':'#ffe4c9';
         for(let i=0;i<620;i++){
@@ -464,7 +503,7 @@
               }
             }
             let dx=data[j+5],dy=data[j+6],mx=data[j+7],my=data[j+8];
-            let heat=0;
+            let heat=0,heatLocal=0;
             if(pause){
               data[j+5]=data[j+6]=data[j+7]=data[j+8]=0;dx=dy=0;
             }else if(interactive){
@@ -485,7 +524,30 @@
                 fx=burst*((S*(1-.78*drift)+.38*wave*drift)*scale*3.35*spread-(X-cx)*(.58+.32*knot));
                 fy=burst*((T*(1-.78*drift)+.24*line*drift)*scale*3.17*spread-(Y-cy)*(.58+.32*knot));
               }
-              if(hover){
+              if(hero&&stroke.length){
+                // A swept segment transfers momentum to the particles it
+                // actually crossed, including a drag completed between frames.
+                for(const seg of stroke){
+                  const ox=X+dx-seg.x,oy=Y+dy-seg.y;
+                  const t=clamp((ox*seg.dx+oy*seg.dy)*seg.inv);
+                  const rx=ox-seg.dx*t,ry=oy-seg.dy*t;
+                  const q=(rx*rx+ry*ry)/grip2;
+                  if(q>=1)continue;
+                  const coupling=(1-q)**3*strokePower*(.74+.48*seed);
+                  const gripImpulse=coupling*(8.8+1.4*holdStrength);
+                  mx+=(seg.dx-.19*seg.dy)*gripImpulse;
+                  my+=(seg.dy+.19*seg.dx)*gripImpulse;
+                }
+              }
+              if(pulling){
+                const rx=X+dx-px,ry=Y+dy-py,q=(rx*rx+ry*ry)/grip2;
+                if(q<1){
+                  const fall=(1-q)**3;
+                  const push=fall*(.33+.62*holdStrength),spin=fall*(.35+.7*holdStrength);
+                  fx+=rx*push-ry*spin;fy+=ry*push+rx*spin;
+                  heatLocal=fall*lastGrip*(.46+.54*seed);
+                }
+              }else if(hover){
                 const rx=X-px,ry=Y-py,d=rx*rx+ry*ry;
                 if(d<reach2){
                   // Pass a small amount of pointer momentum to the wake.
@@ -499,21 +561,44 @@
                   heat+=fall*(.1+holdStrength*.38+motionHeat*.92)*(1-.4*cube);
                 }
               }
-              // A wave train compresses successive bands of the point field.
-              // Its crest, trough and after-ripple propagate past the cursor.
-              for(const w of ripples){
-                const rx=X-w.x,ry=Y-w.y,d=Math.sqrt(rx*rx+ry*ry+.01);
-                const q=(d-w.front)/scale;
-                if(q<-.86||q>.42)continue;
-                const crest=Math.exp(-q*q*37),wake=Math.exp(-((q+.37)**2)*24);
-                const amplitude=(crest-.32*wake)*w.strength;
-                const impulse=amplitude*scale*seconds*64/d*waveScale*(1+cube*.24*a);
-                mx+=rx*impulse;my+=ry*impulse;
-                heat+=w.strength*(crest*.69+.2*wake);
-              }
               const spring=38+scatter*56;
-              mx=(mx+spring*(fx-dx)*seconds)*drag;my=(my+spring*(fy-dy)*seconds)*drag;
-              dx+=mx*seconds;dy+=my*seconds;
+              if(hero&&ripples.length){
+                // Sample the moving wave at the displaced position, not at
+                // the home position. Grains ride the front until the spring
+                // pulls them back. Substeps prevent tunnelling at low FPS.
+                for(let sub=0;sub<waveSteps;sub++){
+                  for(const w of ripples){
+                    const rx=X+dx-w.x,ry=Y+dy-w.y;
+                    const r=Math.sqrt(rx*rx+ry*ry+.01);
+                    const front=w.front-(waveSteps-sub-.5)*h*w.speed;
+                    const q=(r-front)/waveScale;
+                    if(Math.abs(q)>2.5)continue;
+                    const force=Math.exp(-q*q)*w.strength;
+                    const kick=force*scale*h*(51+7*a)/r;
+                    mx+=rx*kick;my+=ry*kick;
+                    heatLocal=Math.max(heatLocal,force*.74);
+                  }
+                  mx=(mx+spring*(fx-dx)*h)*damping;my=(my+spring*(fy-dy)*h)*damping;
+                  dx+=mx*h;dy+=my*h;
+                }
+              }else{
+                if(!hero)for(const w of ripples){
+                  const rx=X-w.x,ry=Y-w.y,d=Math.sqrt(rx*rx+ry*ry+.01);
+                  const q=(d-w.front)/scale;
+                  if(q<-.86||q>.42)continue;
+                  const crest=Math.exp(-q*q*37),wake=Math.exp(-((q+.37)**2)*24);
+                  const impulse=(crest-.32*wake)*w.strength*scale*seconds*64/d;
+                  mx+=rx*impulse;my+=ry*impulse;
+                  heat+=w.strength*(crest*.69+.2*wake);
+                }
+                mx=(mx+spring*(fx-dx)*seconds)*drag;my=(my+spring*(fy-dy)*seconds)*drag;
+                dx+=mx*seconds;dy+=my*seconds;
+              }
+              if(hero&&(lastGrip>.01||ripples.length)){
+                const velocity=(mx*mx+my*my)/(scale*scale);
+                heatLocal=Math.max(heatLocal,velocity/(velocity+3.2));
+                heat+=heatLocal*(.14+.18*seed);
+              }
               data[j+5]=dx;data[j+6]=dy;data[j+7]=mx;data[j+8]=my;
             }
             X+=dx;Y+=dy;
@@ -544,11 +629,15 @@
             points[cursor++]=X;points[cursor++]=Y;
             const energy=heat+ember*.125+sparkle*(1-scatter)*(light?.28:1);
             points[cursor++]=radius*(.66+.53*seed+.13*energy)*(1-.19*loop-.18*word);
-            points[cursor++]=red;points[cursor++]=green;points[cursor++]=blue;
+            const blush=light||!emit?0:heatLocal;
+            points[cursor++]=red+blush*(1-red);
+            points[cursor++]=green+blush*(.54-green);
+            points[cursor++]=blue+blush*(.39-blue);
             points[cursor++]=alpha*flicker*(.58+.8*seed+energy*.87)*(1-.32*scatter);
           }
         }
       }
+      stroke.length=0;
       ctx.globalAlpha=1;
       if(!emit?.(ctx,points,cursor,width,height,dpr,light)){
         raster(ctx,points,cursor,light);
@@ -616,7 +705,7 @@
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();last=0;wake()});
     new MutationObserver(wake).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;lens.amount=0;held=rest=0;if(pause){yaw=.71;cycle=Math.floor((cycle+transition/2)/interval)*interval%period;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
+    return ()=>{press=false;release();stage.classList.remove('melting');ripples.length=0;stroke.length=0;lastGrip=0;lens.amount=0;held=rest=0;if(pause){yaw=.71;cycle=Math.floor((cycle+transition/2)/interval)*interval%period;orbit.turn=orbit.tilt=orbit.dx=orbit.dy=orbit.vx=orbit.vy=orbit.heat=0}age=Math.max(age,2);wake()};
   }
   const fields=Array.from(document.querySelectorAll('.point-field'),field).filter(Boolean);
   function motion(value){
