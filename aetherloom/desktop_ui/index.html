@@ -221,11 +221,39 @@
               <label>界面主题<select name="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select></label>
               <label>版本隔离<select name="isolation"><option value="auto">自动</option><option value="on">开启</option><option value="off">关闭</option></select></label>
               <div class="field-span memory-field">
-                <div class="memory-head"><label for="memory-slider">最大内存</label><output id="memory-value" for="memory-slider"><strong></strong><small></small></output></div>
-                <div class="memory-scale"><input id="memory-slider" type="range" min="512" step="1"><div class="memory-ruler" aria-hidden="true"></div></div>
-                <div class="memory-controls">
-                  <label class="memory-entry"><input name="memory" type="number" aria-label="手动输入内存（MiB）" min="512" step="1" required><span>MiB</span></label>
+                <div class="memory-editor">
+                  <div class="memory-head">
+                    <label for="memory-slider">最大内存</label>
+                    <label class="memory-entry"><input name="memory" type="number" aria-label="手动输入内存（MiB）" min="512" step="1" required><span>MiB</span></label>
+                  </div>
+                  <div class="memory-scale">
+                    <input id="memory-slider" type="range" min="512" step="1">
+                    <div class="memory-ruler" aria-hidden="true"></div>
+                  </div>
                   <div id="memory-presets" class="bar memory-presets"><button type="button" data-memory="4096">4 GiB</button><button type="button" data-memory="8192">8 GiB</button><button type="button" data-memory="12288">12 GiB</button><button type="button" data-memory="16384">16 GiB</button></div>
+                </div>
+                <div class="memory-preview">
+                  <div class="heap-dial">
+                    <svg viewBox="0 0 144 120" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="heap-gradient" x1="0" y1="1" x2="1" y2="0">
+                          <stop stop-color="var(--memory-ink)"/>
+                          <stop offset=".52" stop-color="var(--accent)"/>
+                          <stop offset="1" stop-color="#29c7bc"/>
+                        </linearGradient>
+                        <path id="heap-arc" d="M31.7 106.3 A57 57 0 1 1 112.3 106.3" pathLength="100"/>
+                      </defs>
+                      <path class="heap-ticks" d="M25.33 112.67 A66 66 0 1 1 118.67 112.67" pathLength="100"/>
+                      <use href="#heap-arc" class="heap-base"/>
+                      <use href="#heap-arc" class="heap-fill"/>
+                      <circle class="heap-tip" cx="31.7" cy="106.3" r="5.5"/>
+                    </svg>
+                    <output id="memory-value" for="memory-slider"><strong></strong><small></small></output>
+                  </div>
+                  <div class="memory-readout">
+                    <div><span id="heap-limit-label"></span><b id="heap-limit"></b></div>
+                    <div><span id="heap-share-label"></span><b id="heap-share"></b></div>
+                  </div>
                 </div>
               </div>
               <label class="field-span">运行目录<input name="run" placeholder="自动使用实例隔离目录或游戏根目录"></label>
@@ -285,9 +313,11 @@
   </div>
 
   <section id="task-progress" role="button" tabindex="0" hidden aria-label="任务进度">
+    <div class="task-emblem" aria-hidden="true">
+      <svg class="icon"><use id="task-symbol" href="#i-instance"/></svg>
+    </div>
     <div class="task-copy">
       <div class="task-progress-header">
-        <svg class="icon" aria-hidden="true"><use id="task-symbol" href="#i-instance"/></svg>
         <strong id="task-status"></strong>
       </div>
       <p id="task-detail" hidden></p>

@@ -519,7 +519,13 @@ function displayMemory(value){
  if(!Number.isInteger(mb)||mb<min||mb>max)return;
  slider.value=mb;
  const ratio=(mb-min)/Math.max(1,max-min);
- slider.style.setProperty("--filled","calc("+ratio*100+"% + "+(9-18*ratio)+"px)");
+ slider.parentElement.style.setProperty("--filled",ratio*100+"%");
+ const dial=el("memory-value").parentElement;
+ dial.style.setProperty("--heap-pct",mb/max*100);
+ el("heap-limit-label").textContent=Loom.tr("可分配上限|Limit|割り当て上限");
+ el("heap-limit").textContent=Number((max/1024).toFixed(2))+" GiB";
+ el("heap-share-label").textContent=Loom.tr("已选占比|Selected|選択した割合");
+ el("heap-share").textContent=Number((mb/max*100).toFixed(1))+"%";
  const gib=Number((mb/1024).toFixed(2))+" GiB";
  el("memory-value").querySelector("strong").textContent=gib;
  el("memory-value").querySelector("small").textContent=mb+" MiB";

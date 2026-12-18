@@ -777,33 +777,53 @@ html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in s
 /* Heap control. Keep the native range input for keyboard and precise dragging. */
 .memory-field {
   --memory-ink:color-mix(in srgb,var(--accent) 62%,var(--text));
-  padding:16px 19px; border-radius:15px; border:1px solid var(--line);
-  background:linear-gradient(115deg,var(--accent-soft),transparent 60%),var(--surface-quiet);
+  display:grid;grid-template-columns:minmax(0,1.45fr) minmax(256px,1fr);align-items:center;
+  gap:clamp(20px,3vw,48px);padding:18px clamp(16px,2.3vw,34px);border-radius:18px;border:1px solid var(--line);
+  background:radial-gradient(ellipse 35% 190% at 78% 120%,var(--accent-soft),transparent),var(--surface-quiet);
 }
-.memory-head,.memory-controls,#memory-value {display:flex;align-items:center;gap:10px}
-.memory-head,.memory-controls {justify-content:space-between;flex-wrap:wrap}
-.memory-head label {font-size:14px;font-weight:650}
-#memory-value {flex-direction:row-reverse;font-variant-numeric:tabular-nums}
-#memory-value strong {font-size:19px;font-weight:650;letter-spacing:-.035em;color:var(--memory-ink)}
-#memory-value small {color:var(--muted);font:12px var(--font-mono)}
-.memory-scale {margin:5px 0 12px}
+.memory-editor {min-width:0;width:100%;max-width:540px;justify-self:center}
+.memory-head,.memory-preview {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.memory-head label {font-size:15px;font-weight:650}
+.memory-scale {position:relative;margin:8px 0 14px}
+.memory-scale::before {
+  content:"";position:absolute;inset:7px 9px auto;height:19px;pointer-events:none;
+  background:linear-gradient(90deg,var(--memory-ink),var(--accent) var(--filled),color-mix(in srgb,var(--muted) 28%,transparent) var(--filled));
+  mask:radial-gradient(ellipse 2px 2px at 50% 2px,#000 95%,transparent) 0 0/7px 4px repeat-x,
+       linear-gradient(90deg,transparent 1.5px,#000 1.5px 5.5px,transparent 5.5px) 0 2px/7px 15px repeat-x,
+       radial-gradient(ellipse 2px 2px at 50% 2px,#000 95%,transparent) 0 15px/7px 4px repeat-x;
+}
 #memory-slider {
-  appearance:none;display:block;height:30px;margin:0;border:0;background:none;cursor:pointer;
+  appearance:none;display:block;height:33px;margin:0;padding:0;border:0;background:none;cursor:pointer;
+  position:relative;
 }
 #memory-slider::-webkit-slider-runnable-track {
-  height:7px;border-radius:8px;
-  background:linear-gradient(90deg,var(--memory-ink),var(--accent) var(--filled),var(--line) var(--filled));
-  box-shadow:inset 0 1px 2px rgb(0 0 0/.08);
+  height:15px;background:transparent;
 }
 #memory-slider::-webkit-slider-thumb {
-  appearance:none;width:18px;height:18px;margin-top:-5.5px;border-radius:50%;
-  background:var(--accent);border:4px solid white;box-shadow:0 0 0 1px var(--line),0 2px 7px #17183a40;
+  appearance:none;width:18px;height:27px;margin-top:-6px;border-radius:7px;
+  background:linear-gradient(90deg,white 42%,var(--memory-ink) 42% 58%,white 58%);
+  border:4px solid white;box-shadow:0 0 0 1px var(--line-strong),0 2px 6px #17183a45;
   transition:transform .18s,box-shadow .18s;
 }
 #memory-slider:focus-visible {outline:none;box-shadow:none}
 #memory-slider:focus-visible::-webkit-slider-thumb {outline:2px solid var(--memory-ink);outline-offset:3px}
-#memory-slider:hover::-webkit-slider-thumb {transform:scale(1.13);box-shadow:0 0 0 5px var(--accent-soft),0 2px 8px #17183a40}
-#memory-slider:active::-webkit-slider-thumb {transform:scale(1.04);box-shadow:0 0 0 7px var(--accent-soft)}
+#memory-slider:hover::-webkit-slider-thumb {transform:scale(1.09);box-shadow:0 0 0 4px var(--accent-soft),0 2px 8px #17183a40}
+#memory-slider:active::-webkit-slider-thumb {transform:scale(1.02);box-shadow:0 0 0 6px var(--accent-soft)}
+.memory-preview {justify-content:space-evenly;border-left:1px solid var(--line-strong);padding-left:10px}
+.heap-dial {position:relative;width:clamp(124px,12vw,150px);color:var(--memory-ink)}
+.heap-dial svg {display:block;width:100%;fill:none;stroke-width:8;stroke-linecap:round}
+.heap-ticks {stroke:currentColor;stroke-width:2.3;stroke-dasharray:.12 2.38;opacity:.44}
+.heap-base {stroke:var(--line)}
+.heap-fill {stroke:url(#heap-gradient);stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--heap-pct))}
+.heap-tip {fill:white;stroke:currentColor;stroke-width:3;transform-origin:72px 66px;transform:rotate(calc(var(--heap-pct) * 2.7deg))}
+.memory-field:not(:has(#memory-slider:active)) .heap-fill {transition:stroke-dashoffset .35s ease}
+.memory-field:not(:has(#memory-slider:active)) .heap-tip {transition:transform .35s ease}
+#memory-value {position:absolute;inset:15% 0 0;display:grid;place-content:center;gap:4px;text-align:center;font-variant-numeric:tabular-nums}
+#memory-value strong {font-size:clamp(15px,1.45vw,19px);font-weight:680;letter-spacing:-.04em}
+#memory-value small {color:var(--muted);font:11px var(--font-mono)}
+.memory-readout {display:grid;gap:14px;color:var(--muted);font-size:12px}
+.memory-readout b {display:block;margin-top:3px;font-size:16px;color:var(--text);font-variant-numeric:tabular-nums}
+.memory-readout div+div b {color:var(--memory-ink)}
 .memory-ruler {position:relative;margin:0 9px;height:22px;color:var(--muted);font:11px/1.3 var(--font-mono)}
 .memory-ruler span {position:absolute;transform:translateX(-50%);white-space:nowrap}
 .memory-ruler span::before {content:"";display:block;margin:0 auto 4px;width:1px;height:4px;background:var(--line-strong)}
@@ -814,8 +834,8 @@ html[data-theme="dark"] { --world-image: .46; --selected-surface: color-mix(in s
 .memory-entry {display:flex;align-items:center;position:relative}
 #settings-form .memory-entry input[name=memory] {width:131px;min-height:34px;padding:6px 44px 6px 11px;font-size:13px;font-variant-numeric:tabular-nums}
 .memory-entry span {position:absolute;right:12px;color:var(--muted);pointer-events:none}
-.memory-presets {gap:6px}
-.memory-presets button {min-height:32px;padding:5px 12px;font-size:12px;border-radius:10px;background:var(--input);border-color:var(--line)}
+.memory-presets {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.memory-presets button {min-height:32px;padding:5px 3px;font-size:12px;border-radius:10px;background:var(--input);border-color:var(--line)}
 .memory-presets button[aria-pressed=true] {background:var(--accent);color:var(--on-accent);border-color:transparent;box-shadow:0 3px 12px var(--accent-soft)}
 
 /* Floating task island. Scroll space belongs after the page, never under the window. */
@@ -825,9 +845,9 @@ body:has(#task-progress:not([hidden])) .page::after {content:"";display:block;he
 #task-progress {
   --signal:color-mix(in srgb,var(--accent) 72%,var(--text));
   position:fixed;bottom:20px;left:50%;translate:-50% 0;z-index:21;
-  width:min(484px,75vw);max-width:calc(100vw - 32px);
+  width:min(534px,75vw);max-width:calc(100vw - 32px);
   --dial-end:color-mix(in srgb,var(--accent) 32%,#25c3ad);
-  padding:10px 15px 10px 22px;display:grid;grid-template-columns:minmax(0,1fr) 68px;align-items:center;gap:19px;
+  padding:10px 15px 10px 18px;display:grid;grid-template-columns:44px minmax(0,1fr) 68px;align-items:center;gap:15px;
   cursor:pointer;isolation:isolate;border-radius:26px;border:1px solid var(--line-strong);
   background:radial-gradient(ellipse 45% 160% at 0% 0%,var(--accent-soft),transparent),
     color-mix(in srgb,var(--surface-strong) 93%,transparent);
@@ -840,7 +860,38 @@ body:has(#task-progress:not([hidden])) .page::after {content:"";display:block;he
 #task-progress.cx-failure {--signal:var(--danger)}
 #task-progress[data-stage=done] {--signal:var(--mint)}
 .task-progress-header {display:flex;align-items:center;gap:8px}
-.task-progress-header .icon {color:var(--signal);height:18px;width:18px;stroke-width:2;flex:none}
+.task-emblem {display:grid;place-items:center;position:relative;aspect-ratio:1;border-radius:15px;
+  color:color-mix(in srgb,var(--signal) 68%,var(--text));background:linear-gradient(145deg,var(--accent-soft),color-mix(in srgb,var(--dial-end) 14%,transparent));
+  box-shadow:inset 0 1px 1px #ffffff42,inset 0 0 0 1px var(--line)}
+.task-emblem .icon {height:23px;width:23px;stroke-width:1.8}
+@property --rim-angle {syntax:"<angle>";inherits:true;initial-value:0deg}
+#task-progress::before,#task-progress::after {
+  --rim:conic-gradient(from var(--rim-angle),var(--dial-end),transparent 14%,var(--accent) 30%,#ce84fa 40%,transparent 53%,#659dfa 65%,transparent 75%,var(--dial-end));
+}
+#task-progress::before,#task-progress::after {
+  content:"";position:absolute;border-radius:inherit;pointer-events:none;z-index:-1;
+}
+#task-progress::before {
+  inset:-1px;padding:1.5px;background:var(--rim);opacity:.98;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+}
+#task-progress::after {
+  inset:0;padding:8px;background:var(--rim);filter:blur(10px);opacity:.16;
+  clip-path:inset(0 round 26px);
+}
+#task-progress.cx-failure::before,#task-progress.cx-failure::after {--rim:linear-gradient(135deg,var(--danger),transparent 65%)}
+#task-progress[data-stage=done]::before,#task-progress[data-stage=done]::after {--rim:linear-gradient(115deg,var(--mint),transparent 55%,var(--mint))}
+@media(prefers-reduced-motion:no-preference){
+  #task-progress:not(.cx-failure,[data-stage=done])::before {animation:rim-turn 6s linear infinite}
+  #task-progress:not(.cx-failure,[data-stage=done])::after {animation:rim-turn 6s linear infinite,prism 3s ease-in-out infinite alternate}
+  #task-progress:is([data-stage=download],[data-stage=java]) .task-emblem .icon {animation:task-lift 1.85s ease-in-out infinite}
+  #task-progress:is([data-stage=upload],[data-stage=recovery]) .task-emblem .icon {animation:task-lift 1.85s ease-in-out infinite reverse}
+  #task-progress[data-stage=done] .task-emblem {animation:task-finish .45s ease-out}
+}
+@keyframes rim-turn {to{--rim-angle:360deg}}
+@keyframes prism {from{opacity:.07}to{opacity:.18}}
+@keyframes task-lift {0%,100%{transform:translateY(0)}25%{transform:translateY(-2px)}65%{transform:translateY(2px)}}
+@keyframes task-finish {50%{transform:scale(1.12)}}
 .task-dial {display:grid;place-items:center;position:relative;aspect-ratio:1;color:var(--signal)}
 .task-dial svg {position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-width:4}
 .dial-base {stroke:var(--line)}
