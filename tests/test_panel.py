@@ -8,6 +8,31 @@ except ImportError:AVAILABLE=False
 
 @unittest.skipUnless(AVAILABLE,'Install server dependencies')
 class PanelTests(unittest.TestCase):
+    def test_portrait_assets_and_legacy_keys(self):
+        from pathlib import Path
+        from hashlib import sha256
+        from aetherloom.personal import AVATARS, avatar_for_role
+        base=Path(__file__).resolve().parents[1]/"aetherloom"
+        self.assertEqual(avatar_for_role("player","initial"),"island")
+        self.assertEqual(avatar_for_role("player","root"),"island")
+        self.assertEqual(avatar_for_role("root",None),"root")
+        self.assertEqual(len(AVATARS[1:]),16)
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"AETHERLOOM_PANEL":"1"}):
+            with TestClient(create_app(d)) as client:
+                hashes=set()
+                for key in (*AVATARS[1:],"root"):
+                    name=f"avatar-{key}.png"
+                    data=client.get("/"+name).content
+                    self.assertEqual(data,(base/"desktop_ui"/name).read_bytes())
+                    self.assertEqual(data[:8],bytes.fromhex("89504e470d0a1a0a"))
+                    digest=sha256(data).hexdigest()
+                    hashes.add(digest)
+                    if key=="root":
+                        self.assertEqual(digest,"ec5970ff670b687c8dc2e3a0c25b48922998ce72f2ace7c303556c38a2c40029")
+                    else:
+                        self.assertEqual(avatar_for_role("player",key),key)
+                self.assertEqual(len(hashes),17)
+
     def test_panel_login_and_admin_boundaries(self):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'AETHERLOOM_PANEL':'1'}):
             app=create_app(d)

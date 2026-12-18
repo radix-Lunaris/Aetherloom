@@ -23,7 +23,7 @@ class Signup(StrictBody):
     username: str
     password: str
     confirmation: str
-    avatar: str = "initial"
+    avatar: str = "island"
     code: str
 
 

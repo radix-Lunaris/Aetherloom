@@ -105,12 +105,15 @@ def select_backend(binding):
     from .environment import describe, loader_family
     from .vanilla_control import CALAMUS_VANILLA_RELEASES, LEGACY_LAN_RELEASES, supports_vanilla_control
     environment = describe(binding['root'], binding['version'])
-    if value != 'agent' and (
+    if value == 'bridge' and (
         environment['minecraft'], environment['loader'], loader_family(environment)
     ) == ('1.20.1', 'forge', '47'):
         return 'bridge'
+    release = environment['minecraft']
+    if re.fullmatch(r'1\.[012](?:\.\d+)?', release):
+        raise ValueError('此版本没有内置局域网服务，仍可离线启动')
     if environment['loader'] == 'vanilla':
-        if not supports_vanilla_control(environment['minecraft']):
+        if not supports_vanilla_control(release):
             raise ValueError('该原版尚无对应联机控制，仍可离线启动')
     elif environment['loader'] not in ('forge', 'neoforge', 'fabric', 'quilt'):
         raise ValueError('当前加载器没有联机控制实现')

@@ -429,7 +429,12 @@ tbody tr:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
 #panel-entry{display:grid;gap:14px;align-content:start}
 #panel-entry .field+.field{margin:0}
 #panel-entry .primary{margin-top:6px;justify-self:start}
-#avatar-options{display:flex;gap:10px;flex-wrap:wrap}
+#avatar-options{display:grid;gap:16px;container-type:inline-size}
+#avatar-options .portrait-group {grid-template-columns:repeat(8,minmax(0,58px));gap:9px}
+#avatar-options .preset {position:relative;padding:3px;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1;border-radius:13px;overflow:visible}
+#avatar-options .preset img{border-radius:9px;min-width:0}
+#avatar-options .preset[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
+@container(max-width:360px){#avatar-options .portrait-group{grid-template-columns:repeat(4,minmax(0,58px))}}
 .settings-grid>*{min-width:0}
 dialog[open]{animation:open-pane .28s cubic-bezier(.16,.9,.28,1.1)}
 dialog button:not(.primary):not(:disabled):hover{border-color:var(--accent)}

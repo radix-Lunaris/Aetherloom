@@ -527,8 +527,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                     LEFT JOIN note_reads t ON t.note=n.id AND t.uid=? WHERE n.uid<>? AND t.note IS NULL GROUP BY n.room""",
                     (reader[0],reader[0])).fetchall())
             players={}
-            for v in c.execute("SELECT v.room,v.actor,p.avatar FROM visits v JOIN rooms r ON v.room=r.id AND v.epoch=r.epoch LEFT JOIN personal_profiles p ON v.actor=p.actor WHERE v.ended IS NULL AND v.last_seen>? AND r.expires>?",(time.time()-60,time.time())).fetchall():
-                players.setdefault(v[0],[]).append(dict(name=v[1],avatar=v[2]))
+            for v in c.execute("SELECT v.room,v.actor,p.avatar,a.role FROM visits v LEFT JOIN accounts a ON a.name=v.actor JOIN rooms r ON v.room=r.id AND v.epoch=r.epoch LEFT JOIN personal_profiles p ON v.actor=p.actor WHERE v.ended IS NULL AND v.last_seen>? AND r.expires>?",(time.time()-60,time.time())).fetchall():
+                players.setdefault(v[0],[]).append(dict(name=v[1],avatar=personal.avatar_for_role(v[3],v[2])))
         result=[dict(r) for r in rows]
         for r in result:
             r.update(unread=unread.get(r['id'],0) if roles[r['id']] else 0,reserved=r['id'] in held,saved=saved.get(r['id']),size=sizes.get(r['id']),players=players.get(r['id'],[]) if roles[r['id']] else [])

@@ -78,15 +78,8 @@ def required_java(manifest):
     """Prefer the installed manifest's declaration; conservative release fallback."""
     value=manifest.get('javaVersion',{}).get('majorVersion')
     if isinstance(value,int) and 8<=value<=99:return value
-    # Forge merged manifests may use a friendly client id.
-    args=manifest.get('arguments',{}).get('game',[])
-    version=manifest.get('_client',manifest.get('id',''))
-    if '--fml.mcVersion' in args:
-        index=args.index('--fml.mcVersion')
-        if index+1<len(args):version=args[index+1]
-    for item in manifest.get('libraries',[]):
-        name=item.get('name','')
-        if name.startswith('net.minecraftforge:forge:'):version=name.split(':')[2].split('-')[0]
+    from .environment import game_release
+    version=game_release(manifest)
     match=re.fullmatch(r'(\d+)\.(\d+)(?:\.(\d+))?',str(version))
     if not match:raise ValueError('版本未声明 Java 要求，无法自动判断；请在外部补全版本元数据')
     number=tuple(int(n or 0) for n in match.groups())

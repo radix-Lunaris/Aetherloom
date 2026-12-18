@@ -1,7 +1,26 @@
 "use strict";
 (() => {
  const entries = new Map();
- const rows = `暂停动效|Pause motion|動きを止める
+ const rows = `方块工坊|Block workshop|ブロック工房
+像素世界|Pixel worlds|ピクセル世界
+专属|Exclusive|専用
+竹林熊猫|Bamboo panda|竹林のパンダ
+岭南醒狮|Lion dancer|獅子舞
+稻荷狐|Inari fox|稲荷狐
+招福猫|Lucky cat|招き猫
+铁盔骑士|Iron knight|鉄兜の騎士
+雪岭羊|Alpine sheep|雪山の羊
+荒原野牛|Prairie bison|草原のバイソン
+松林浣熊|Pine raccoon|森のアライグマ
+浮空草岛|Sky island|空の草原
+钻石镐|Diamond pickaxe|ダイヤのツルハシ
+下界之门|Nether portal|ネザーゲート
+暮光灯笼|Twilight lantern|黄昏のランタン
+落日古塔|Sunset pagoda|夕映えの塔
+附魔书|Enchanted book|エンチャントの本
+红石晶簇|Redstone crystals|レッドストーン結晶
+雪夜木屋|Snow cabin|雪夜の山小屋
+暂停动效|Pause motion|動きを止める
 开启动效|Play motion|動きを再生
 按住打散草方块，松开重组|Hold to scatter the block, release to reassemble|長押しでブロックを分解、離すと再構成
 拨动光点|Disturb|揺らす

@@ -5,20 +5,56 @@ import re
 from .launcher import manifest
 
 
+def game_flag(args, name):
+    for i, value in enumerate(args):
+        if not isinstance(value, str):
+            continue
+        if value == name and i + 1 < len(args) and isinstance(args[i + 1], str):
+            return args[i + 1]
+        if value.startswith(name + "="):
+            return value[len(name)+1:]
+    return None
+
+
+def game_release(data):
+    """Resolve a merged or renamed instance without guessing from its display name."""
+    args = data.get("arguments", {}).get("game", [])
+    release = game_flag(args, "--fml.mcVersion") or data.get("clientVersion")
+    if release:
+        return str(release)
+    for lib in data.get("libraries", []):
+        parts = lib.get("name", "").split(":")
+        if len(parts) >= 3 and parts[:2] == ["net.minecraftforge", "forge"]:
+            return parts[2].partition("-")[0]
+    base = str(data.get("_client") or data.get("jar") or data.get("id") or "")
+    if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", base):
+        return base
+    # A loader or a mod patch may precede the game patch in merged HMCL profiles.
+    for patch in data.get("patches") or []:
+        if isinstance(patch, dict) and (patch.get("id") or patch.get("uid")) in ("game", "minecraft", "net.minecraft"):
+            if patch.get("version"):
+                return str(patch["version"])
+    for lib in data.get("libraries", []):
+        parts = lib.get("name", "").split(":")
+        if (len(parts) >= 3 and parts[0] in ("net.fabricmc", "net.legacyfabric")
+                and parts[1] == "intermediary" and re.fullmatch(r"1\.\d+(?:\.\d+)?", parts[2])):
+            return parts[2]
+    return base
+
+
 def describe(root, version):
     data = manifest(Path(root), version)
     args = data.get('arguments', {}).get('game', [])
-    strings = [a for a in args if isinstance(a, str)]
     def flag(name):
-        return strings[strings.index(name)+1] if name in strings and strings.index(name)+1 < len(strings) else None
-    minecraft = flag('--fml.mcVersion') or data.get('clientVersion') or data.get('_client')
+        return game_flag(args, name)
+    minecraft = game_release(data)
     loader, loader_version = 'vanilla', ''
     for lib in data.get('libraries', []):
         parts = lib.get('name', '').split(':')
         if len(parts) < 3: continue
         if parts[:2] == ['net.minecraftforge','forge']:
             loader = 'forge'
-            minecraft, _, loader_version = parts[2].partition('-')
+            loader_version = parts[2].partition('-')[2] or parts[2]
         elif parts[:2] == ['net.fabricmc','fabric-loader']:
             loader, loader_version = 'fabric', parts[2]
         elif parts[:2] == ['net.neoforged','neoforge']:
@@ -29,9 +65,6 @@ def describe(root, version):
         loader,loader_version='neoforge',flag('--fml.neoForgeVersion')
     if any(lib.get('name','').startswith('org.quiltmc:quilt-loader:') for lib in data.get('libraries',[])):
         loader='quilt';loader_version=next(lib['name'].split(':')[2] for lib in data['libraries'] if lib.get('name','').startswith('org.quiltmc:quilt-loader:'))
-    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', str(minecraft)):
-        # Merged profiles can have a renamed client jar; use explicit version metadata.
-        minecraft = data.get('patches', [{}])[0].get('version', minecraft) if data.get('patches') else minecraft
     return {'minecraft': str(minecraft), 'loader': loader, 'loader_version': loader_version}
 
 

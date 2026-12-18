@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ConfigDict
 from . import __version__, timeline as tl
 from .management import audit
+from .personal import avatar_for_role
 from .store import Conflict
 from .game_control import validate_host_settings
 
@@ -195,9 +196,11 @@ def install(app,store,auth,participant,room_role):
                 if v['kind']=='host':
                     info['host']+=duration
                     info['count']+=1
-            items=[dict(row) for row in c.execute("""SELECT e.*,p.avatar,p.nickname FROM room_events e LEFT JOIN personal_profiles p ON p.actor=e.actor WHERE e.room=?
+            items=[dict(row) for row in c.execute("""SELECT e.*,p.avatar,p.nickname,a.role AS actor_role FROM room_events e LEFT JOIN accounts a ON a.name=e.actor LEFT JOIN personal_profiles p ON p.actor=e.actor WHERE e.room=?
                 ORDER BY e.stamp DESC,e.id LIMIT 50 OFFSET ?""",(room,max(0,offset))).fetchall()]
-            for item in items:item['detail']=json.loads(item['detail'])
+            for item in items:
+                item['avatar']=avatar_for_role(item.pop('actor_role'),item['avatar'])
+                item['detail']=json.loads(item['detail'])
             created=c.execute("SELECT MIN(stamp) FROM room_events WHERE room=? AND kind='publish'",(room,)).fetchone()[0]
             return dict(items=items,stats=stats,created=created,uptime=sum(v['host'] for v in stats.values()))
 
@@ -294,10 +297,10 @@ def install(app,store,auth,participant,room_role):
                 pos=body.get('pos','')
                 if not isinstance(pos,str) or (pos and not re.fullmatch(r'[\w:.-]{1,64}(?: -?\d{1,9}){3}',pos)):raise ValueError('坐标格式为 维度 X Y Z')
                 c.execute("INSERT INTO notes VALUES (?,?,?,?,?)",(uuid.uuid4().hex,room,uid,int(time.time()*1000),json.dumps(dict(text=text.strip(),pos=pos),ensure_ascii=False)))
-            rows=c.execute("""SELECT n.*,k.actor,p.avatar,p.nickname,r.note FROM notes n JOIN player_keys k ON k.uid=n.uid
+            rows=c.execute("""SELECT n.*,k.actor,p.avatar,p.nickname,r.note,a.role AS actor_role FROM notes n JOIN player_keys k ON k.uid=n.uid LEFT JOIN accounts a ON a.name=k.actor
                 LEFT JOIN personal_profiles p ON p.actor=k.actor LEFT JOIN note_reads r ON r.uid=? AND n.id=r.note
                 WHERE n.room=? ORDER BY n.stamp DESC LIMIT 200""",(uid,room)).fetchall()
-            return [dict(id=r['id'],stamp=r['stamp'],actor=r['nickname'] or r['actor'],avatar=r['avatar'],
+            return [dict(id=r['id'],stamp=r['stamp'],actor=r['nickname'] or r['actor'],avatar=avatar_for_role(r['actor_role'],r['avatar']),
                          own=uid==r['uid'],unread=uid!=r['uid'] and r['note'] is None,**json.loads(r['detail'])) for r in rows]
 
     @app.post(base+'/messages/read')

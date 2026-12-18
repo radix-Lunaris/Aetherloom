@@ -102,3 +102,5 @@ minecraft_release,recommended_java,vanilla_launch_plan,fabric_quilt_exact_aliase
 26.1.2,25,pass,no,named-runtime,,,
 26.2,25,pass,no,named-runtime,,,
 26.3,25,pass,no,named-runtime,,,Vanilla (native save layout)
+26.4,25,pass,no,named-runtime,,,Vanilla (local relay)
+26.4.1,25,pass,no,named-runtime,,,Vanilla and Fabric 0.20.1 (local relay)

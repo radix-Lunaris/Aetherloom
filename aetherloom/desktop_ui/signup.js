@@ -1,4 +1,34 @@
 "use strict";
+// Stable profile IDs are independent from instance artwork and Minecraft skins.
+window.accountPortraits=(()=>{
+ const groups=[
+  ["方块工坊",{grass:"竹林熊猫",bee:"岭南醒狮",fox:"稻荷狐",slime:"招福猫",ore:"铁盔骑士",sheep:"雪岭羊",pumpkin:"荒原野牛",raccoon:"松林浣熊"}],
+  ["像素世界",{island:"浮空草岛",pickaxe:"钻石镐",portal:"下界之门",lamp:"暮光灯笼",pagoda:"落日古塔",book:"附魔书",redstone:"红石晶簇",cabin:"雪夜木屋"}]
+ ];
+ const valid=new Set(groups.flatMap(([,items])=>Object.keys(items)));
+ function image(key){
+  const img=document.createElement("img");
+  img.alt="";img.width=img.height=32;
+  img.className="account-portrait";
+  img.src="avatar-"+(key==="root"||valid.has(key)?key:"island")+".png";
+  return img;
+ }
+ function choices(container,root,build){
+  const t=window.AetherloomI18n.t;
+  container.replaceChildren();
+  const entries=root?[["专属", {root:"最高权限 · Root"}],...groups]:groups;
+  for(const [title,items] of entries){
+   const group=document.createElement("div");
+   group.className="portrait-group";
+   const label=document.createElement("span");
+   label.className="portrait-title";label.textContent=t(title);
+   group.append(label);
+   for(const [key,text] of Object.entries(items))group.append(build(key,t(text)));
+   container.append(group);
+  }
+ }
+ return {image,choices};
+})();
 window.openSignup = function openSignup({register, complete}) {
  const {t}=window.AetherloomI18n;
  const make=(tag,cls,text)=>{
@@ -43,29 +73,20 @@ window.openSignup = function openSignup({register, complete}) {
  const avatars=make("fieldset","signup-avatars");
  avatars.append(make("legend","","选择头像"));
  const choices=make("div","signup-choices");
- const presets={initial:"首字母",grass:"草方块",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",ore:"钻石",pumpkin:"南瓜"};
- for(const [key,label] of Object.entries(presets)){
+ window.accountPortraits.choices(choices,false,(key,label)=>{
   const option=make("label");
-  option.title=t(label);
+  option.title=label;
   const radio=make("input");
   radio.type="radio";
   radio.name="avatar";
   radio.value=key;
-  radio.checked=key==="initial";
-  radio.setAttribute("aria-label",t(label));
+  radio.checked=key==="island";
+  radio.setAttribute("aria-label",label);
   const icon=make("span");
-  if(key==="initial"){
-   name.oninput=()=>icon.textContent=Array.from(name.value)[0]?.toUpperCase()||"A";
-   name.oninput();
-  }else{
-   const image=make("img");
-   image.src="avatar-"+key+".png";
-   image.alt="";
-   icon.append(image);
-  }
+  icon.append(window.accountPortraits.image(key));
   option.append(radio,icon);
-  choices.append(option);
- }
+  return option;
+ });
  avatars.append(choices);
  const alert=make("p","signup-error");
  alert.setAttribute("role","alert");

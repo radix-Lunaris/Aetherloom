@@ -436,7 +436,7 @@ class PolishedWindow(Window):
     def default_face(self,identity):
         choice="alex" if int(identity.replace("-","")[-2:] or "0",16)%2 else "steve"
         path=ASSETS/(choice+".png")
-        if not path.is_file():path=Path(__file__).with_name("panel")/"avatar-grass.png"
+        if not path.is_file():path=Path(__file__).with_name("desktop_ui")/"instance-grass.png"
         return Image.open(path).convert("RGBA")
     def avatar(self,identity,role,size=42):
         skin=self.controller.faces.get(role.get("skin"))
@@ -554,8 +554,8 @@ class PolishedWindow(Window):
         family=version.get("loader") or "vanilla"
         choice=self.controller.data.get("local_profiles",{}).get(self.controller.data.get("root","")+"|"+version.get("id",""),{}).get("icon")
         path=ASSETS/(family+".png")
-        if choice in ("grass","ore","pumpkin"):path=Path(__file__).with_name("panel")/("avatar-"+choice+".png")
-        if not path.is_file():path=Path(__file__).with_name("panel")/"avatar-grass.png"
+        if choice in ("grass","ore","pumpkin"):path=Path(__file__).with_name("desktop_ui")/("instance-"+choice+".png")
+        if not path.is_file():path=Path(__file__).with_name("desktop_ui")/"instance-grass.png"
         key=(str(path),size)
         if key not in self.avatar_cache:self.avatar_cache[key]=ctk.CTkImage(Image.open(path),size=(size,size))
         return self.avatar_cache[key]
@@ -822,17 +822,9 @@ class PolishedWindow(Window):
         if not user:
             self.account.configure(text="登录软件账号",image=None,compound="left")
             return
-        avatar=user.get("avatar","initial")
-        if avatar not in ("grass","bee","fox","slime","ore","pumpkin","root"):avatar="initial"
-        if avatar=="initial":
-            image=Image.new("RGBA",(64,64),ACCENT[0])
-            draw=ImageDraw.Draw(image)
-            from PIL import ImageFont
-            font=ImageFont.truetype("arial.ttf",36)
-            letter=(user.get("nickname") or user["name"])[:1].upper()
-            draw.text((32,31),letter,font=font,fill="white",anchor="mm")
-        else:
-            image=Image.open(Path(__file__).with_name("panel")/("avatar-"+avatar+".png"))
+        from .personal import avatar_for_role
+        avatar=avatar_for_role(user.get("role"),user.get("avatar"))
+        image=Image.open(Path(__file__).with_name("panel")/("avatar-"+avatar+".png"))
         self.software_avatar=ctk.CTkImage(image,size=(29,29))
         group={"root":"ROOT","admin":"管理员","player":"普通玩家"}.get(user.get("role"),user.get("role","玩家"))
         self.account.configure(text=(user.get("nickname") or user["name"])+"  ·  "+group+"  ⌄",image=self.software_avatar,compound="left")

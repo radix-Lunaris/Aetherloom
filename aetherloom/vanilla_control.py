@@ -30,13 +30,18 @@ def name_data_identity(binding, version):
     return name
 
 
+def named_runtime(version):
+    """Modern numeric releases can try the readable-name path, subject to runtime hooks."""
+    return bool(re.fullmatch(r"(?:2[6-9]|[3-9][0-9])\.\d+(?:\.\d+)?", str(version)))
+
+
 def supports_vanilla_control(version):
     if version in LEGACY_LAN_RELEASES or version in CALAMUS_VANILLA_RELEASES or version in FABRIC_114_RELEASES:
         return True
     if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version):
         return False
     major, minor, *patch = map(int, version.split('.'))
-    if major >= 26:
+    if named_runtime(version):
         return True
     maximum_patch = {14: 4, 15: 2, 16: 5, 17: 1, 18: 2, 19: 4, 20: 6, 21: 11}
     number = patch[0] if patch else 0

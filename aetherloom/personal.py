@@ -11,13 +11,16 @@ from .management import (
     password_hash, password_matches, remaining_changes,
 )
 
-AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "pumpkin")
+# Keep the six original wire keys so replacing art never consumes a profile edit.
+# "initial" is accepted from older clients but no longer offered by the chooser.
+AVATARS = ("initial", "grass", "bee", "fox", "slime", "ore", "sheep", "pumpkin", "raccoon",
+           "island", "pickaxe", "portal", "lamp", "pagoda", "book", "redstone", "cabin")
 
 
 def avatar_for_role(role, avatar):
     if role == "root":
         return avatar if avatar in AVATARS[1:] else "root"
-    return avatar if avatar in AVATARS else "initial"
+    return avatar if avatar in AVATARS[1:] else "island"
 
 
 class Profile(BaseModel):
@@ -77,13 +80,14 @@ def install(app, store, authenticated, panel):
             allowed=(*AVATARS[1:],"root") if user["role"]=="root" else AVATARS
             if body.avatar not in allowed:
                 raise ValueError("昵称或头像无效")
+            avatar=avatar_for_role(user["role"],body.avatar)
             before=c.execute("SELECT nickname,avatar FROM personal_profiles WHERE actor=?",(user["name"],)).fetchone()
             old_nickname=(before["nickname"] or "") if before else ""
             old_avatar=avatar_for_role(user["role"],before["avatar"] if before else None)
-            kinds=tuple(kind for kind,changed in (("name",name!=old_nickname),("avatar",body.avatar!=old_avatar)) if changed)
+            kinds=tuple(kind for kind,changed in (("name",name!=old_nickname),("avatar",avatar!=old_avatar)) if changed)
             consume_changes(c,user,*kinds)
             c.execute("DELETE FROM personal_profiles WHERE actor=?", (user["name"],))
-            c.execute("INSERT INTO personal_profiles VALUES (?,?,?,?)", (user["name"], name, email, body.avatar))
+            c.execute("INSERT INTO personal_profiles VALUES (?,?,?,?)", (user["name"], name, email, avatar))
             audit(c, user["name"], "profile_updated", user["name"])
         return personal(store, user)
 

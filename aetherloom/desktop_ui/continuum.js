@@ -60,7 +60,7 @@ window.Loom=(()=>{
   function append(items){
    for(const e of items){
     const row=n("div",null,"cx-entry"), pic=n("span",e.actor[0]?.toUpperCase(),"cx-initial");
-    if(e.avatar&&/^(grass|root|bee|fox|slime|ore|pumpkin)$/.test(e.avatar)){const img=n("img");img.src="avatar-"+e.avatar+".png";pic.replaceChildren(img)}
+    pic.replaceChildren(window.accountPortraits.image(e.avatar));
     const info=n("div"); info.append(n("b",(e.nickname||e.actor)+"  ·  "+tr(labels[e.kind]||e.kind)),n("small",time(e.stamp)+(e.detail.size!=null?"  ·  "+fmt(e.detail.size):"")));
     row.append(pic,info);feed.append(row)
    }
@@ -154,7 +154,7 @@ window.Loom=(()=>{
   box.append(area,field("坐标 · 可选|Coordinates · optional|座標 · 任意",pos),bar(publish));
   for(const note of data){
    const card=n("article",null,"cx-version"),name=n("b",(note.unread?"● ":"")+note.actor);
-   const face=iconImage(note.avatar&&note.avatar!=="initial"?note.avatar:"grass");
+   const face=window.accountPortraits.image(note.avatar);
    card.append(bar(face,name,n("small",time(note.stamp))),n("p",note.text),n("small",note.pos));
    if(note.own)card.append(btn("删除",async()=>{if(await confirmBox(tr("删除"),note.text)){await request(r,"messages/"+note.id,undefined,"DELETE");card.remove()}}));
    box.append(card)
@@ -266,7 +266,7 @@ window.Loom=(()=>{
   const people=n("div",null,"cx-people");
   for(const p of (r.players||[]).slice(0,5)){
    const face=n("span",p.name[0],"cx-initial");face.title=p.name;
-   if(p.avatar&&p.avatar!=="initial")face.replaceChildren(iconImage(p.avatar));
+   face.replaceChildren(window.accountPortraits.image(p.avatar));
    people.append(face)
   }
   if(state.user?.lab&&r.unread)people.append(btn(tr(tabs.notes)+" · "+r.unread,()=>detail(r,"notes")));
@@ -300,12 +300,12 @@ window.Loom=(()=>{
   const slot=el("cx-role"),r=state.roles[state.role];
   if(!r){slot.replaceChildren(btn("选择角色|Select player|キャラクター選択",()=>show("accounts")));return}
   if(r.skin&&!state.faces[r.skin])call("face",{id:state.role});
-  const face=n("img");face.src=state.faces[r.skin]||"avatar-grass.png";
+  const face=n("img");face.src=state.faces[r.skin]||"instance-grass.png";
   const b=btn("▾",()=>{
    const {main,d}=dialog(tr("选择角色|Select player|キャラクター選択"));
    for(const [id,role] of Object.entries(state.roles)){
     const item=btn(role.name,async()=>{await call("role",{mode:"select",id});d.close()},id===state.role?"primary":"");
-    const im=n("img");im.src=state.faces[role.skin]||"avatar-grass.png";im.width=26;item.prepend(im);item.append(n("small",id.slice(0,8)));main.append(item)
+    const im=n("img");im.src=state.faces[role.skin]||"instance-grass.png";im.width=26;item.prepend(im);item.append(n("small",id.slice(0,8)));main.append(item)
    }
   },"cx-picker");b.prepend(face,n("b",r.name));slot.replaceChildren(b)
  }

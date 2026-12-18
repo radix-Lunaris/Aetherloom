@@ -658,7 +658,8 @@ class Desktop:
             # Modern releases can disable multiplayer when launched without a
             # profile provider. Serve only this local offline UUID via loopback.
             mc = describe(binding["root"], binding["version"])["minecraft"]
-            if source is None and re.match(r"^26\.", mc):
+            from .vanilla_control import named_runtime
+            if source is None and named_runtime(mc):
                 source = OfflineSkinProfile(binding["name"], binding["uuid"], None,
                     {"meta":{"serverName":"Aetherloom Offline","feature.no_mojang_namespace":True},"skinDomains":[]})
                 options = {"skin_service":(source.issuer,source.metadata),"authlib_jar":assets()/"authlib-injector.jar"}

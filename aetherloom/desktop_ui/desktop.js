@@ -41,7 +41,7 @@ const icons = {grass:"草方块",ore:"矿石",pumpkin:"南瓜",bee:"蜜蜂",fox:
  forge:"Forge 铁砧",neoforge:"NeoForge 狐狸",fabric:"Fabric",quilt:"Quilt"};
 function iconImage(key){
  const image=node("img");image.alt="";image.width=32;image.height=32;
- image.src=["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"avatar-"+key+".png";
+ image.src=["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"instance-"+key+".png";
  return image;
 }
 function instanceIcon(version,override){
@@ -66,7 +66,7 @@ async function memberDialog(room){
  for(const person of people){
   const row=node("div",null,"member-card"), controls=node("div",null,"member-controls");
   const avatar=node("span",(person.nickname||person.actor)[0].toUpperCase(),"account-face");
-  if(["grass","bee","fox","slime","ore","pumpkin","root"].includes(person.avatar))avatar.replaceChildren(iconImage(person.avatar));
+  avatar.replaceChildren(window.accountPortraits.image(person.avatar));
   const identity=node("div",null,"member-identity");
   identity.append(node("strong",person.nickname||person.actor));
   if(person.nickname&&person.nickname!==person.actor)identity.append(node("small",person.actor));
@@ -98,7 +98,7 @@ function drawRoles(){
  const container=el("roles");container.replaceChildren();
  for(const [id,role] of Object.entries(state.roles)){
   const row=node("div",null,"row"),face=node("span",role.name.slice(0,1).toUpperCase(),"account-face");
-  const image=node("img");image.alt="";image.src=state.faces[role.skin]||"avatar-grass.png";face.replaceChildren(image);
+  const image=node("img");image.alt="";image.src=state.faces[role.skin]||"instance-grass.png";face.replaceChildren(image);
   selectable(row,id===state.role,()=>call("role",{mode:"select",id}));
   row.append(face,node("strong",role.name+(id===state.role?t(" · 当前角色"):"")+(role.skin?" · LittleSkin":"")),
    button(t("选择"),()=>call("role",{mode:"select",id})),button(t("编辑"),()=>editRole(id,role)),
@@ -331,7 +331,7 @@ function draw(){
  if(!state.user&&el("room-members").open)el("room-members").close();
  patch("account",state.user,()=>{
   const user=state.user, account=el("account");
-  if(user){const face=node("span",(user.nickname||user.name||"?")[0].toUpperCase(),"account-face");if(["grass","bee","fox","slime","ore","pumpkin","root"].includes(user.avatar)){const image=node("img");image.alt="";image.src="avatar-"+user.avatar+".png";face.replaceChildren(image);}
+  if(user){const face=node("span",(user.nickname||user.name||"?")[0].toUpperCase(),"account-face");face.replaceChildren(window.accountPortraits.image(user.avatar));
   account.replaceChildren(face,document.createTextNode(user.nickname||user.name),node("small",({root:"ROOT",admin:t("管理员"),player:t("玩家")})[user.role]||user.role,"chip"));}
   else account.textContent=t("登录 Aetherloom");
   el("account-actions").replaceChildren(...(user?[button(t("用户中心 ↗"),()=>call("center")),button(t("退出登录"),()=>call("logout")),button(t("切换账号"),async()=>{await call("logout");const next=await window.pywebview.api.snapshot();if(!next.user)openLogin();})]:[button(t("登录"),openLogin)]));

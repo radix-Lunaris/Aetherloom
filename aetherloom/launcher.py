@@ -91,6 +91,13 @@ def coordinate(name):
     suffix = "-" + parts[3] if len(parts) == 4 else ""
     return f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}{suffix}.{extension}"
 
+def empty_native_artifact(item, classifier):
+    # Some installers omit the classpath JAR when it is exactly an empty ZIP.
+    # Its platform classifier is still mandatory and extracted below.
+    return bool(classifier and item and item.get("size")==22
+                and item.get("sha1")=="b04f3ee8f5e43fa3b162981b50bb72fe1acabb33")
+
+
 def library_key(lib):
     value, _, extension = lib["name"].partition("@")
     group, artifact, _, *classifier = value.split(":")
@@ -152,9 +159,9 @@ def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=No
     for lib in libs.values():
         dl = lib.get("downloads", {})
         item = dl.get("artifact")
-        if item or not lib.get("natives"):
-            cp.append(str(require(inside(root / "libraries", item["path"] if item else coordinate(lib["name"])))))
         classifier = lib.get("natives", {}).get(system)
+        if (item or not lib.get("natives")) and not empty_native_artifact(item, classifier):
+            cp.append(str(require(inside(root / "libraries", item["path"] if item else coordinate(lib["name"])))))
         if classifier:
             classifier = classifier.replace("${arch}", "64" if platform.machine().endswith("64") else "32")
             item = dl.get("classifiers", {}).get(classifier)

@@ -504,10 +504,9 @@ document.querySelector("#workspace .brand").addEventListener("click",event=>{
 });
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
 el("toggle-password").addEventListener("click",()=>{const visible=el("password").type==="password";el("password").type=visible?"text":"password";el("toggle-password").textContent=visible?t("隐藏"):t("显示");el("toggle-password").setAttribute("aria-label",visible?t("隐藏密码"):t("显示密码"));});
-const avatars={initial:"首字母",grass:"草方块",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",ore:"钻石",pumpkin:"南瓜",root:"最高权限 · Root"};
 function showAvatar(node,key,name){
- if(!avatars[key]||key==="initial"){node.textContent=Array.from(name)[0]?.toUpperCase()||"A";return;}
- const image=element("img");image.alt="";image.src="avatar-"+key+".png";node.replaceChildren(image);
+ if(!key&&name){node.textContent=Array.from(name)[0]?.toUpperCase()||"A";return;}
+ node.replaceChildren(window.accountPortraits.image(key));
 }
 let personalInfo={},expireTimer;
 function element(tag,cls,text){
@@ -531,12 +530,15 @@ function renderProfile(info){
  el("actor").textContent=info.nickname||info.name;
  showAvatar(el("actor-initial"),info.avatar,info.nickname||info.name);
  el("profile-name").value=info.nickname||"";el("profile-email").value=info.email||"";
- const choices=el("avatar-options");choices.replaceChildren();
- for(const [key,label] of Object.entries(avatars)){
-  if((key==="root"&&info.role!=="root")||(key==="initial"&&info.role==="root"))continue;
-  const b=element("button","preset");showAvatar(b,key,info.nickname||info.name);b.type="button";b.title=t(label);
-  b.setAttribute("aria-label",b.title);b.dataset.value=key;b.setAttribute("aria-pressed",String(key===info.avatar));b.onclick=()=>{for(const other of choices.children)other.setAttribute("aria-pressed",String(other===b));};choices.append(b);
- }
+ const choices=el("avatar-options");
+ window.accountPortraits.choices(choices,info.role==="root",(key,label)=>{
+  const b=element("button","preset");
+  showAvatar(b,key);b.type="button";b.title=label;b.setAttribute("aria-label",label);
+  b.dataset.value=key;
+  b.setAttribute("aria-pressed",String(key===(info.avatar==="initial"?"island":info.avatar)));
+  b.onclick=()=>{for(const other of choices.querySelectorAll(".preset"))other.setAttribute("aria-pressed",String(other===b))};
+  return b;
+ });
 }
 function accountMenu(open){document.querySelector(".account-pop").hidden=!open;el("account-toggle").setAttribute("aria-expanded",String(open));}
 const menu=document.querySelector(".account-menu");
