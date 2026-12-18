@@ -298,40 +298,6 @@
       const light=document.documentElement.dataset.theme==='light',inks=light?paper:dark;
       ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
       const cx=width/2,cy=height*(hero&&width>520?.43:.5);
-      const turn=yaw+orbit.turn;
-      const sin=Math.sin(turn),cos=Math.cos(turn),pitch=.44+.028*Math.sin(age*.55)+orbit.tilt;
-      const vs=Math.sin(pitch),vc=Math.cos(pitch);
-      const project=([x,y,z])=>[(x*cos-z*sin)*scale,((x*sin+z*cos)*vs-y*vc)*scale];
-      const step=pause?1:spacing;
-      const radius=Math.max(.55,Math.min(emit?1.59:2.14,scale/size*.97))*Math.sqrt(step);
-      const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
-      const lensRadius=Math.min(44,Math.max(14,scale*.205));
-      const reach=press?Math.max(36,scale*.95):lensRadius*1.85,reach2=reach*reach;
-      const seconds=dt/60,drag=Math.exp(-6.5*seconds);
-      const response=1-Math.exp(-14*seconds);
-      const tx=hover?px-trail.x:0,ty=hover?py-trail.y:0;
-      trail.x+=tx*response;trail.y+=ty*response;
-      trail.vx+=(tx-trail.vx)*response;trail.vy+=(ty-trail.vy)*response;
-      const speed=Math.hypot(trail.vx,trail.vy);
-      const flow=Math.min(1,scale*.87/(speed+.001));
-      const travelX=trail.vx*flow,travelY=trail.vy*flow;
-      const motionHeat=clamp(speed/scale*3);
-      const focusing=hover&&!press&&!pointer.touch;
-      if(focusing){
-        lens.x=px;lens.y=py;
-      }
-      const responseRate=focusing?14:press?19:5.5;
-      lens.amount=pause?0:lens.amount+((focusing?1:0)-lens.amount)*(1-Math.exp(-responseRate*seconds));
-      const bubble=lensRadius*smooth(lens.amount)*(1-.36*motionHeat);
-      const influence=bubble*1.8;
-      const holdStrength=press?smooth((held-.075)/.38):0;
-      const entrain=press ? 1.6+holdStrength*.72 : .52;
-      const glintX=Math.cos(age*1.55),glintY=Math.sin(age*1.55);
-      while(ripples.length&&age-ripples[0].start>1.6)ripples.shift();
-      for(const w of ripples){
-        const elapsed=age-w.start;
-        w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
-      }
       // Interpolate only the two active targets on the circular timeline.
       const phase=cycle%interval,from=Math.floor(cycle/interval),to=(from+1)%shapes.length;
       if(next&&next.getAttribute('aria-disabled')!==String(switching())){
@@ -341,6 +307,54 @@
       const weight=i=>i===from?1-blend:i===to?blend:0;
       const block=weight(0),fold=weight(1),infinity=weight(2),word=weight(3);
       const loop=1-block;
+      // A flat sheet seen edge-on can put thousands of additive points in
+      // the same row. Keep all three faces readable during a long drag.
+      const cube=hero?block:0;
+      const yawArc=.785+.29*Math.sin((yaw-.89)*2.4)+.16*Math.tanh(orbit.turn);
+      const turn=(yaw+orbit.turn)*(1-cube)+cube*yawArc;
+      const sin=Math.sin(turn),cos=Math.cos(turn);
+      const pitch=.44+.028*Math.sin(age*.55)+orbit.tilt*(1-cube)+cube*(.054+.136*Math.tanh(orbit.tilt));
+      const vs=Math.sin(pitch),vc=Math.cos(pitch);
+      const project=([x,y,z])=>[(x*cos-z*sin)*scale,((x*sin+z*cos)*vs-y*vc)*scale];
+      const step=pause?1:spacing;
+      const radius=Math.max(.55,Math.min(emit?1.59:2.14,scale/size*.97))*Math.sqrt(step);
+      const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
+      const lensRadius=Math.min(44,Math.max(14,scale*.205));
+      const grip=press?Math.max(36,scale*.95):lensRadius*1.85;
+      const reach=grip*(1-cube)+cube*lensRadius*(press?2.25:1.85),reach2=reach*reach;
+      const seconds=dt/60,drag=Math.exp(-6.5*seconds);
+      const response=1-Math.exp(-14*seconds);
+      const tx=hover?px-trail.x:0,ty=hover?py-trail.y:0;
+      trail.x+=tx*response;trail.y+=ty*response;
+      trail.vx+=(tx-trail.vx)*response;trail.vy+=(ty-trail.vy)*response;
+      const speed=Math.hypot(trail.vx,trail.vy);
+      const flow=Math.min(1,scale*.87/(speed+.001));
+      const travelX=trail.vx*flow,travelY=trail.vy*flow;
+      const motionHeat=clamp(speed/scale*3);
+      const focusing=hover&&(!press||cube>.5)&&(!pointer.touch||press);
+      if(focusing){
+        lens.x=px;lens.y=py;
+      }
+      const responseRate=focusing?14:press?19:5.5;
+      lens.amount=pause?0:lens.amount+((focusing?1:0)-lens.amount)*(1-Math.exp(-responseRate*seconds));
+      const bubble=lensRadius*smooth(lens.amount)*(1-.36*motionHeat)*(1-cube*(press?.06:.12));
+      const influence=bubble*1.8;
+      const holdStrength=press?smooth((held-.075)/.38):0;
+      const entrain=press ? 1.6+holdStrength*.72 : .52;
+      // Advect only the grains crossed by the pointer. Closing the hand
+      // without moving it should never press a large circular dent into a face.
+      const slip=cube*Math.min(1,lensRadius/(speed+.01));
+      const slide=entrain*(1-cube)+slip*(press?1.24:.56);
+      const sweepX=travelX*slide,sweepY=travelY*slide;
+      const curl=1-.6*cube;
+      const waveScale=1-.67*cube;
+      const tiltHeat=1-.78*cube;
+      const glintX=Math.cos(age*1.55),glintY=Math.sin(age*1.55);
+      while(ripples.length&&age-ripples[0].start>1.6)ripples.shift();
+      for(const w of ripples){
+        const elapsed=age-w.start;
+        w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
+      }
       const span=Math.min(width*.439,scale*2.42);
       const txtCos=Math.cos(orbit.turn),txtSin=Math.sin(orbit.turn);
       const tiltCos=Math.cos(orbit.tilt),tiltSin=Math.sin(orbit.tilt);
@@ -365,7 +379,7 @@
       const ci=Math.cos(incline),si=Math.sin(incline);
       const roll=.52+.23*Math.cos(age*.27)+orbit.turn*.35;
       const cr=Math.cos(roll),sr=Math.sin(roll);
-      const warmth=Math.max(orbit.heat,scatter*.45);
+      const warmth=Math.max(orbit.heat*tiltHeat,scatter*.45);
       const ember=light?0:emit?warmth:Math.round(warmth*8)/8;
       const warm=light?copper:silk;
       if(hero){
@@ -397,7 +411,10 @@
         const [x,y]=project(f.origin),[ux,uy]=project(f.u),[vx,vy]=project(f.v);
         const illumination=.56+.24*ny+.19*(nz*sin-nx*cos)+.18*depth;
         const face=clamp(illumination)*clamp(depth*4);
-        const alpha=through ? (.04+.86*face)*block+.32*fold+.31*infinity+.212*word
+        // Exposure follows projected area. Preserve bright individual grains
+        // while preventing a grazing face from becoming a strip of white.
+        const exposure=1-cube*(1-clamp(Math.max(depth,0)*1.23+.05));
+        const alpha=through ? (.04+.86*face)*block*exposure+.32*fold+.31*infinity+.212*word
                             : (clamp(illumination)*block+loop*.76)*clamp(depth*4);
         for(let bin=0;bin<10;bin++){
           const data=f.bins[bin],color=inks[bin];
@@ -416,7 +433,8 @@
             let sparkle=0;
             if(hero&&block){
               const ax=(X-cx)/scale-crestX,ay=(Y-cy)/scale-crestY;
-              sparkle=block*beam(ax*2.7+ay*.93)*(1.23/(1+ay*ay*1.7));
+              const ribbon=ax*3.1+ay*.93+.48*Math.sin(ay*4+age*1.2);
+              sparkle=block*beam(ribbon)*((.83+.52*seed)/(1+ay*ay*1.7));
             }
             if(loop>0){
               X=cx+(X-cx)*block;Y=cy+(Y-cy)*block;
@@ -472,13 +490,13 @@
                 if(d<reach2){
                   // Pass a small amount of pointer momentum to the wake.
                   const fall=(1-d/reach2)**2;
-                  const swirl=fall*(.2+.54*motionHeat+.32*holdStrength);
+                  const swirl=fall*(.2+.54*motionHeat+.32*holdStrength)*curl;
                   const bind=fall*(.64+.36*seed);
-                  const bend=bind*(press ? .43+1.45*motionHeat+.28*holdStrength : .48*motionHeat);
-                  const drift=scale*bind*(.021+.066*holdStrength);
-                  fx+=rx*bend-ry*swirl+bind*travelX*entrain+drift*a;
-                  fy+=ry*bend+rx*swirl+bind*travelY*entrain+drift*b;
-                  heat+=fall*(.1+holdStrength*.38+motionHeat*.92);
+                  const bend=bind*(press ? .43+1.45*motionHeat+.28*holdStrength : .48*motionHeat)*(1-.91*cube);
+                  const drift=scale*bind*(.021+.066*holdStrength)*curl;
+                  fx+=rx*bend-ry*swirl+bind*sweepX+drift*a;
+                  fy+=ry*bend+rx*swirl+bind*sweepY+drift*b;
+                  heat+=fall*(.1+holdStrength*.38+motionHeat*.92)*(1-.4*cube);
                 }
               }
               // A wave train compresses successive bands of the point field.
@@ -489,7 +507,7 @@
                 if(q<-.86||q>.42)continue;
                 const crest=Math.exp(-q*q*37),wake=Math.exp(-((q+.37)**2)*24);
                 const amplitude=(crest-.32*wake)*w.strength;
-                const impulse=amplitude*scale*seconds*64/d;
+                const impulse=amplitude*scale*seconds*64/d*waveScale*(1+cube*.24*a);
                 mx+=rx*impulse;my+=ry*impulse;
                 heat+=w.strength*(crest*.69+.2*wake);
               }
@@ -511,11 +529,11 @@
                 const eddy=Math.sin(age*2.1+3*sheen+seed*2);
                 // Use the scatter vector, independent of brightness, to leave
                 // a few bright grains drifting across the centre.
-                const refraction=smooth((Math.abs(a)-.05)/.18);
-                const rim=.93+.052*eddy+.054*a;
+                const refraction=smooth((Math.abs(a)-.05-cube*(.072+.05*eddy))/.18);
+                const rim=.93+.052*eddy+.054*a+cube*(.081*b+.054*sheen+.045*eddy);
                 const target=Math.pow(q**6+rim**6,1/6);
                 const offset=bubble*(target-q)*fade*refraction;
-                const angle=fade*(.36*eddy+.22*b+.49*sheen+.42*(nx*travelY-ny*travelX)/lensRadius);
+                const angle=fade*(.36*eddy+.22*b+.49*sheen+.42*(nx*travelY-ny*travelX)/lensRadius)*(1-.27*cube);
                 const cosA=Math.cos(angle),sinA=Math.sin(angle);
                 X=lens.x+(r+offset)*(nx*cosA-ny*sinA);
                 Y=lens.y+(r+offset)*(ny*cosA+nx*sinA);
