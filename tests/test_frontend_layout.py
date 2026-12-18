@@ -64,7 +64,9 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertRegex(gate, r"\.cx-gate input\[role=switch\]\{[^}]*min-height:0")
         source = (ASSETS / "panel/particle-block.js").read_text(encoding="utf-8")
         self.assertNotIn("createRadialGradient(px,py", source)
-        self.assertIn("HOST RELAY", source)
+        for design in ("GRASS BLOCK", "HOST RELAY", "INFINITY", "AETHERLOOM"):
+            self.assertIn(design, source)
+        self.assertIn("interval*shapes.length", source)
         self.assertIn("ripples.shift()", source)
         self.assertIn("lostpointercapture", source)
 

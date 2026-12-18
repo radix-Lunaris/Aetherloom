@@ -13,11 +13,46 @@
   const resolution=96;
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   function smooth(x){const t=clamp(x);return t*t*(3-2*t)}
-  const stride=12;
+  // Locations 18 and 19 store the unit tangent phase of each strand.
+  const stride=20;
+  function beam(distance){
+    const fall=1+distance*distance;
+    return 1/(fall*fall);
+  }
+  const shapes=['01  /  GRASS BLOCK','02  /  HOST RELAY','03  /  INFINITY','04  /  AETHERLOOM'];
+  // Sample original geometric strokes once. The mask only supplies homes,
+  // so every letter can refract, twist, scatter and reform like the solids.
+  let lettering;
+  function wordmark(){
+    if(lettering)return lettering;
+    const paths={
+      A:'M0 14L4 0H5L9 14M1.5 9.5H7.5',
+      E:'M8 0H0V14H8M0 7H6.3',
+      T:'M-.5 0H8.5M4 0V14',
+      H:'M0 0V14M8 0V14M0 7H8',
+      R:'M0 14V0H4Q8 0 8 4T4 8H0M4.5 8L8.5 14',
+      L:'M0 0V14H8',
+      O:'M0 4Q0 0 4 0T8 4V10Q8 14 4 14T0 10Z',
+      M:'M0 14V0L4.5 8.5L9 0V14'
+    };
+    const mask=document.createElement('canvas');
+    mask.width=2400;mask.height=360;
+    const ink=mask.getContext('2d');
+    ink.scale(20,20);ink.translate(1.5,2);ink.lineWidth=1.48;
+    ink.lineJoin='round';ink.lineCap='square';
+    for(const letter of 'AETHERLOOM'){
+      ink.stroke(new Path2D(paths[letter]));ink.translate(12,0);
+    }
+    const pixels=ink.getImageData(0,0,mask.width,mask.height).data,homes=[];
+    for(let i=3;i<pixels.length;i+=4)if(pixels[i]>127)homes.push(i>>2);
+    lettering=new Uint32Array(homes);
+    return lettering;
+  }
   const tau=Math.PI*2, clamp=x=>Math.max(0,Math.min(1,x));
   const toggle=document.getElementById('motion');
   let pause=reduce.matches;
-  function model(size) {
+  function model(size,hero) {
+    const letters=hero?wordmark():null;
     let seed=1337;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     return faces.map((f,side)=>{
@@ -36,8 +71,18 @@
         const t=tau*rand(),fiber=tau*rand(),h=Math.sin(fiber),k=Math.sin(2*fiber);
         const half=Math.sin(t/2),turn=Math.cos(t/2);
         const ring=1.10+.46*(turn*h-half*k),z=.49*(half*h+turn*k);
-        bins[shade+(grass?0:5)].push(u,v,rand(),dist*Math.cos(a),dist*Math.sin(a),
-          0,0,0,0,ring*Math.cos(t),ring*Math.sin(t),z);
+        const seed=rand(),ax=dist*Math.cos(a),ay=dist*Math.sin(a);
+        const bin=bins[shade+(grass?0:5)];
+        bin.push(u,v,seed,ax,ay,0,0,0,0,ring*Math.cos(t),ring*Math.sin(t),z);
+        if(!letters){bin.push(0,0,0,0,0,0,0,0);continue}
+        // Restore the original crossing strands, independent of the folded ring.
+        const spread=.05+.29*rand()**2,phase=fiber+4*t;
+        const sx=Math.sin(t),cz=Math.cos(t);
+        const strand=spread*Math.cos(phase)+.13*Math.sin(3*t+side*Math.PI);
+        const height=spread*Math.sin(phase)+.13*Math.cos(3*t+side*Math.PI);
+        const pos=letters[Math.floor(rand()*letters.length)];
+        bin.push(1.54*sx-strand*Math.cos(2*t),1.49*sx*cz+strand*cz,.54*cz+height,
+          (pos%2400-1200)/1200,(Math.floor(pos/2400)-180)/1200,rand(),cz,sx);
       }
       return {...f,bins:bins.map(a=>new Float32Array(a))};
     });
@@ -148,6 +193,9 @@
     // A lens refracts existing grains only. Keep its last centre while it
     // relaxes so leaving the canvas does not snap the particles back.
     const lens={x:0,y:0,amount:0};
+    // Keep the backing resolution on slow devices. Thin the cloud only on
+    // sustained frame drops and use a stable subset to avoid flickering.
+    let slowFrames=0,spacing=1;
     const orbit={x:0,y:0,dx:0,dy:0,tilt:0,turn:0,vx:0,vy:0,heat:0,moved:false};
     function steer(seconds){
       const grip=press&&orbit.moved;
@@ -168,12 +216,12 @@
     const legend=stage.querySelector('.field-id');
     const label=legend?.lastChild;
     const next=stage.querySelector('#world-next');
-    const interval=15,transition=3.5,period=interval*2;
+    const interval=13,transition=2.5,period=interval*shapes.length;
     const switching=()=>cycle%interval>=interval-transition;
     if(next)next.onclick=()=>{
       if(switching())return;
       // Both triggers use one timeline so a queued timer cannot skip a shape.
-      const end=cycle<interval?interval:period;
+      const end=(Math.floor(cycle/interval)+1)*interval;
       cycle=pause?end%period:end-transition;
       rest=0;wake();
     };
@@ -250,7 +298,8 @@
       const sin=Math.sin(turn),cos=Math.cos(turn),pitch=.44+.028*Math.sin(age*.55)+orbit.tilt;
       const vs=Math.sin(pitch),vc=Math.cos(pitch);
       const project=([x,y,z])=>[(x*cos-z*sin)*scale,((x*sin+z*cos)*vs-y*vc)*scale];
-      const radius=Math.max(.48,Math.min(emit?1.67:2.14,scale/size*.96));
+      const step=pause?1:spacing;
+      const radius=Math.max(.55,Math.min(emit?1.59:2.14,scale/size*.97))*Math.sqrt(step);
       const hover=pointer.active&&!pause,px=pointer.x,py=pointer.y;
       const lensRadius=Math.min(44,Math.max(14,scale*.205));
       const reach=press?Math.max(36,scale*.95):lensRadius*1.85,reach2=reach*reach;
@@ -279,20 +328,32 @@
         const elapsed=age-w.start;
         w.front=elapsed*scale*3.55;w.strength=(1-elapsed/1.6)**1.4;
       }
-      // The same grains fly between their two homes. Never swap a texture.
-      const phase=cycle%interval,reverse=cycle>=interval;
+      // Interpolate only the two active targets on the circular timeline.
+      const phase=cycle%interval,from=Math.floor(cycle/interval),to=(from+1)%shapes.length;
       if(next&&next.getAttribute('aria-disabled')!==String(switching())){
         next.setAttribute('aria-disabled',String(switching()));
       }
       const blend=smooth((phase-interval+transition)/transition);
-      const loop=reverse?1-blend:blend;
+      const weight=i=>i===from?1-blend:i===to?blend:0;
+      const block=weight(0),fold=weight(1),infinity=weight(2),word=weight(3);
+      const loop=1-block;
+      const span=Math.min(width*.439,scale*2.42);
+      const txtCos=Math.cos(orbit.turn),txtSin=Math.sin(orbit.turn);
+      const tiltCos=Math.cos(orbit.tilt),tiltSin=Math.sin(orbit.tilt);
+      const sway=Math.sin(age*.56),bob=Math.cos(age*.73);
+      // Travel along the curve in object space so the wave follows both
+      // lobes of the infinity knot even while the user rotates it.
+      const phaseX=Math.cos(age*1.38),phaseY=Math.sin(age*1.38);
+      const sweep=2.9*((age/4.8)%1)-1.45;
+      const crestX=1.65*Math.sin(age*1.06),crestY=.84*Math.cos(age*1.06);
       if(label){
-        const text=loop>.5?'02  /  HOST RELAY':'01  /  GRASS BLOCK';
+        const text=shapes[blend>.5?to:from];
         if(label.nodeValue!==text)label.nodeValue=text;
       }
       let cursor=0;
       const intro=hero&&!pause?Math.pow(clamp(1-age/1.22),3):0;
-      const scatter=intro+Math.sin(Math.PI*blend)**2*.86;
+      const dissolve=Math.sin(Math.PI*blend);
+      const scatter=intro+dissolve*dissolve;
       const whirl=Math.sin(age*1.9),spin=Math.cos(age*1.9);
       const precession=.73+age*.21+orbit.turn;
       const ca=Math.cos(precession),sa=Math.sin(precession);
@@ -300,7 +361,8 @@
       const ci=Math.cos(incline),si=Math.sin(incline);
       const roll=.52+.23*Math.cos(age*.27)+orbit.turn*.35;
       const cr=Math.cos(roll),sr=Math.sin(roll);
-      const ember=light?0:emit?orbit.heat:Math.round(orbit.heat*8)/8;
+      const warmth=Math.max(orbit.heat,scatter*.45);
+      const ember=light?0:emit?warmth:Math.round(warmth*8)/8;
       const warm=light?copper:silk;
       if(hero){
         ctx.fillStyle=light?'#92643f':'#ffe2ac';
@@ -331,8 +393,8 @@
         const [x,y]=project(f.origin),[ux,uy]=project(f.u),[vx,vy]=project(f.v);
         const illumination=.56+.24*ny+.19*(nz*sin-nx*cos)+.18*depth;
         const face=clamp(illumination)*clamp(depth*4);
-        const alpha=through ? (.04+.86*face)*(1-loop)+.39*loop
-                            : (clamp(illumination)*(1-loop)+loop*.76)*clamp(depth*4);
+        const alpha=through ? (.04+.86*face)*block+.32*fold+.31*infinity+.212*word
+                            : (clamp(illumination)*block+loop*.76)*clamp(depth*4);
         for(let bin=0;bin<10;bin++){
           const data=f.bins[bin],color=inks[bin];
           const other=warm[bin],mix=emit?loop:Math.round(loop*4)/4;
@@ -341,17 +403,43 @@
           const heatTint=ember*(.93-.49*(bin%5)/4);
           const green=(color[1]+mix*(other[1]-color[1]))*(1-.7*heatTint);
           const blue=(color[2]+mix*(other[2]-color[2]))*(1-.87*heatTint);
-          for(let j=0;j<data.length;j+=stride){
+          for(let j=0;j<data.length;j+=stride*step){
             const u=data[j],v=data[j+1],seed=data[j+2],a=data[j+3],b=data[j+4];
             let X=cx+x+u*ux+v*vx,Y=cy+y+u*uy+v*vy;
             // A shallow shell of airborne grains softens the voxel silhouette.
             const fuzz=seed<.14?(1-seed/.14)*scale*.12:0;
             X+=a*fuzz;Y+=b*fuzz;
+            let sparkle=0;
+            if(hero&&block){
+              const ax=(X-cx)/scale-crestX,ay=(Y-cy)/scale-crestY;
+              sparkle=block*beam(ax*2.7+ay*.93)*(1.23/(1+ay*ay*1.7));
+            }
             if(loop>0){
-              const lx=data[j+9],ly=data[j+10],lz=data[j+11];
-              const sx=ca*lx-sa*ly,sy=(sa*lx+ca*ly)*ci-lz*si;
-              X+=loop*(cx+(sx*cr-sy*sr)*scale-X);
-              Y+=loop*(cy+(sy*cr+sx*sr)*scale-Y);
+              X=cx+(X-cx)*block;Y=cy+(Y-cy)*block;
+              const along=data[j+18]*phaseX+data[j+19]*phaseY;
+              const across=data[j+19]*phaseX-data[j+18]*phaseY;
+              if(fold){
+                const lx=data[j+9],ly=data[j+10],lz=data[j+11];
+                const sx=ca*lx-sa*ly,sy=(sa*lx+ca*ly)*ci-lz*si;
+                X+=fold*(sx*cr-sy*sr)*scale;
+                Y+=fold*(sy*cr+sx*sr)*scale;
+                sparkle+=fold*(1.8*beam(6*(1-along)+lz*.66)+.78*beam(9*(1+along)));
+              }
+              if(infinity){
+                const lx=data[j+12],ly=data[j+13],lz=data[j+14];
+                const drift=sway*.13*lz+Math.sin(age*.98+lx*4+lz*2)*.038;
+                X+=infinity*((lx+drift)*txtCos-lz*txtSin)*scale;
+                Y+=infinity*((ly+bob*.18*lz+drift*.45)*tiltCos+lz*tiltSin)*scale;
+                sparkle+=infinity*(2.12*beam(10*(1-along))+.6*beam(6*(across+.37))*(along>0));
+              }
+              if(word){
+                const wx=data[j+15],wy=data[j+16],layer=data[j+17];
+                const halo=layer<.12?(1-layer/.12)*.052:.001;
+                const z=(layer-.5)*.066;
+                X+=word*span*((wx+a*halo)*txtCos-z*txtSin);
+                Y+=word*span*((wy+b*halo+Math.sin(wx*5+age)*.006)*tiltCos+z*tiltSin);
+                sparkle+=word*1.18*beam((wx-sweep+wy*.4)*7);
+              }
             }
             let dx=data[j+5],dy=data[j+6],mx=data[j+7],my=data[j+8];
             let heat=0;
@@ -360,14 +448,20 @@
             }else if(interactive){
               let fx=0,fy=0;
               if(scatter>.001){
-                const curl=seed*2-1, phase=age*(.55+.38*seed)+5*v+curl;
+                // Disperse the dim grains first. Overlap the outgoing
+                // filaments and the forming shape for a luminous handoff.
+                const curl=seed*2-1, phase=age*.92+5*v+curl;
                 const wave=Math.sin(phase+2*a+whirl*1.2);
                 // Stretch the cloud into filaments, then sweep it around the cursor.
-                const line=Math.sin(phase+wave+.3*whirl), drift=1-curl*curl;
+                const line=Math.sin(phase+wave+.3*whirl), drift=.53*(1-curl*curl);
+                const burst=smooth(scatter*(1.14+.54*curl));
+                const knot=beam(2.2*curl);
+                const spread=1-.58*knot;
+                heat=burst*(.4+1.15*knot)*(.52+beam(3*(wave-.36)));
                 const S=(spin*a-whirl*b+curl*b+wave*.54)*.35;
                 const T=(whirl*a+spin*b-curl*a+Math.cos(phase+wave)*.49)*.31;
-                fx=scatter*((S*(1-.78*drift)+.38*wave*drift)*width-(X-cx)*.78);
-                fy=scatter*((T*(1-.78*drift)+.24*line*drift)*height-(Y-cy)*.78);
+                fx=burst*((S*(1-.78*drift)+.38*wave*drift)*scale*3.35*spread-(X-cx)*(.58+.32*knot));
+                fy=burst*((T*(1-.78*drift)+.24*line*drift)*scale*3.17*spread-(Y-cy)*(.58+.32*knot));
               }
               if(hover){
                 const rx=X-px,ry=Y-py,d=rx*rx+ry*ry;
@@ -380,7 +474,7 @@
                   const drift=scale*bind*(.021+.066*holdStrength);
                   fx+=rx*bend-ry*swirl+bind*travelX*entrain+drift*a;
                   fy+=ry*bend+rx*swirl+bind*travelY*entrain+drift*b;
-                  heat=fall*(.1+holdStrength*.38+motionHeat*.92);
+                  heat+=fall*(.1+holdStrength*.38+motionHeat*.92);
                 }
               }
               // A wave train compresses successive bands of the point field.
@@ -395,7 +489,8 @@
                 mx+=rx*impulse;my+=ry*impulse;
                 heat+=w.strength*(crest*.69+.2*wake);
               }
-              mx=(mx+38*(fx-dx)*seconds)*drag;my=(my+38*(fy-dy)*seconds)*drag;
+              const spring=38+scatter*56;
+              mx=(mx+spring*(fx-dx)*seconds)*drag;my=(my+spring*(fy-dy)*seconds)*drag;
               dx+=mx*seconds;dy+=my*seconds;
               data[j+5]=dx;data[j+6]=dy;data[j+7]=mx;data[j+8]=my;
             }
@@ -414,9 +509,9 @@
                 // a few bright grains drifting across the centre.
                 const refraction=smooth((Math.abs(a)-.05)/.18);
                 const rim=.93+.052*eddy+.054*a;
-                const target=Math.pow(q**5+rim**5,.2);
+                const target=Math.pow(q**6+rim**6,1/6);
                 const offset=bubble*(target-q)*fade*refraction;
-                const angle=fade*(.26*eddy+.22*b+.36*sheen);
+                const angle=fade*(.36*eddy+.22*b+.49*sheen+.42*(nx*travelY-ny*travelX)/lensRadius);
                 const cosA=Math.cos(angle),sinA=Math.sin(angle);
                 X=lens.x+(r+offset)*(nx*cosA-ny*sinA);
                 Y=lens.y+(r+offset)*(ny*cosA+nx*sinA);
@@ -425,8 +520,8 @@
             }
             const flicker=.83+.17*Math.sin(a*48+b*22+age*2);
             points[cursor++]=X;points[cursor++]=Y;
-            const energy=heat+ember*.125;
-            points[cursor++]=radius*(.66+.53*seed+.13*energy)*(1-.19*loop);
+            const energy=heat+ember*.125+sparkle*(1-scatter)*(light?.28:1);
+            points[cursor++]=radius*(.66+.53*seed+.13*energy)*(1-.19*loop-.18*word);
             points[cursor++]=red;points[cursor++]=green;points[cursor++]=blue;
             points[cursor++]=alpha*flicker*(.58+.8*seed+energy*.87)*(1-.32*scatter);
           }
@@ -439,14 +534,14 @@
       if(interactive&&!light){
         // Low-frequency bloom comes from the accumulated light, including
         // overlapping trails. No texture or solid faces under the points.
-        const w=Math.ceil(width/5),h=Math.ceil(height/5);
+        const w=Math.ceil(width/4),h=Math.ceil(height/4);
         if(haze.width!==w||haze.height!==h){haze.width=veil.width=w;haze.height=veil.height=h}
         diffuse.clearRect(0,0,w,h);
         diffuse.drawImage(canvas,0,0,w,h);
         ctx.save();ctx.globalCompositeOperation='lighter';
         // Blur the downsampled light buffer at multiple scales. Keep the
         // point cores crisp, with the brightest knots lighting the air.
-        for(const [sigma,gain] of [[1.35,.75],[7.8,.85],[17,.42]]){
+        for(const [sigma,gain] of [[1.5,.64],[8.6,.77],[20,.42]]){
           blur.clearRect(0,0,w,h);blur.filter='blur('+sigma+'px)';
           blur.drawImage(haze,0,0);ctx.globalAlpha=gain;
           ctx.drawImage(veil,0,0,width,height);
@@ -460,6 +555,10 @@
       const elapsed=last?now-last:33;
       if(!pause&&elapsed<(hero?15:30)){wake();return}
       last=now;
+      if(hero&&!pause&&spacing<3){
+        slowFrames=elapsed>40?slowFrames+1:Math.max(0,slowFrames-2);
+        if(slowFrames>=32){spacing++;slowFrames=0}
+      }
       const dt=Math.min(3,elapsed*.06);
       if(!pause){
         age+=dt/60;
@@ -468,18 +567,21 @@
         if(interactive)steer(dt/60);
         if(press||Math.hypot(trail.vx,trail.vy)>2)rest=0;
         else rest+=dt/60;
-        if(hero&&(rest>1.6||switching()))cycle=(cycle+dt/60)%period;
+        if(hero&&(rest>1.6||switching()))cycle=(cycle+Math.min(.1,elapsed*.001))%period;
       }
       draw(dt);
       if(!pause)wake();
     }
     new ResizeObserver(([entry])=>{
       ({width,height}=entry.contentRect);
-      dpr=Math.min(devicePixelRatio||1,2);
+      // Supersample 1x screens and preserve high-DPI detail up to 3x.
+      // Limit total pixel count so ultrawide panels keep a bounded buffer.
+      const ratio=Math.max(devicePixelRatio||1,emit?1.5:1.25);
+      dpr=Math.min(3,ratio,Math.sqrt(5400000/Math.max(1,width*height)));
       canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
       scale=Math.min(width,height)*(hero?.226:.252);
-      const target=hero?Math.max(64,Math.min(emit?144:92,Math.round(scale*.77))):Math.min(resolution,Math.max(36,Math.round(scale*1.3)));
-      if(size!==target&&width&&height){size=target;cloud=model(size);points=new Float32Array(size*size*6*7)}
+      const target=hero?Math.max(70,Math.min(emit?168:100,Math.round(scale*.89))):Math.min(resolution+16,Math.max(42,Math.round(scale*1.5)));
+      if(size!==target&&width&&height){size=target;spacing=1;slowFrames=0;cloud=model(size,hero);points=new Float32Array(size*size*6*7)}
       wake();
     }).observe(canvas);
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(!visible)release();last=0;wake()}).observe(canvas);
