@@ -468,16 +468,40 @@ async function refresh(){
  refreshFailures=0;
  }finally{refreshing=false;}
 }
-function showView(name){
- if(name==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden")name="overview";
+// Keep the configured panel URL intact. Only a view and a random navigation
+// scope belong in browser history, never a login token or a handoff ticket.
+let navigationId;
+function savedView(state){
+ return state?.navigationId===navigationId ? state?.panelView : null;
+}
+function showView(name,mode="push"){
+ if(!token||signingOut||el("workspace").hidden)return;
+ if(!el("view-"+name)?.classList.contains("view")||
+    (name==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden")||
+    (name==="settings"&&!panelAccess))name="overview";
+
+ const state={navigationId,panelView:name};
+ if(mode==="push"&&savedView(history.state)!==name)history.pushState(state,"");
+ else if(mode==="replace"||savedView(history.state)!==name)history.replaceState(state,"");
  accountMenu(false);
- window.scrollTo(0,0);
+ if(mode==="push")window.scrollTo(0,0);
  document.querySelectorAll(".view").forEach(v=>{v.hidden=v.id!=="view-"+name;});
  document.querySelectorAll("[data-view]").forEach(b=>{const active=b.dataset.view===name;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
  if(name==="accounts")refreshInvites().catch(e=>message(e.message,true));
  if(name==="settings")loadSettings().catch(e=>message(e.message,true));
  el("breadcrumb").textContent=({overview:t("服务器概况"),instances:t("共享房间"),streams:t("会话流"),preferences:t("设置"),settings:t("面板设置"),accounts:t("账号管理"),profile:t("用户中心")})[name];
 }
+window.addEventListener("popstate",event=>{
+ if(!token||signingOut||el("workspace").hidden)return;
+ // A dialog belongs to the view that opened it. Closing it never submits it.
+ document.querySelectorAll("dialog[open]").forEach(dialog=>dialog.close());
+ showView(savedView(event.state)||"overview","restore");
+});
+document.querySelector("#workspace .brand").addEventListener("click",event=>{
+ if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ showView("overview");
+});
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
 el("toggle-password").addEventListener("click",()=>{const visible=el("password").type==="password";el("password").type=visible?"text":"password";el("toggle-password").textContent=visible?t("隐藏"):t("显示");el("toggle-password").setAttribute("aria-label",visible?t("隐藏密码"):t("显示密码"));});
 const avatars={initial:"首字母",grass:"草方块",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",ore:"钻石",pumpkin:"南瓜",root:"最高权限 · Root"};
@@ -564,9 +588,10 @@ async function enter(result,view){
  configureAccountCreation();
  renderProfile(profile);el("actor-role").textContent=({root:t("服务器所有者"),admin:t("服务器管理员"),player:t("玩家")})[role];
  el("workspace").hidden=false;el("login-section").hidden=true;
- showView(view==="accounts"&&directoryAccess==="hidden"&&inviteAccess==="hidden"?"overview":view);
+ navigationId=result.navigationId||crypto.getRandomValues(new Uint32Array(4)).join("-");
+ showView(view||savedView(history.state)||"overview","replace");
  const expires=result.expires_at||Date.now()+result.expires_in*1000;
- localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires}));
+ localStorage.setItem(sessionKey,JSON.stringify({token,role,expires_at:expires,navigationId}));
  clearTimeout(expireTimer);expireTimer=setTimeout(()=>{forgetSession();location.reload();},Math.max(0,expires-Date.now()));
  // A failed dashboard read must not invalidate a verified session.
  refresh().catch(()=>{if(!signingOut)el("updated").textContent=t("连接中断，自动重试");});
@@ -603,7 +628,7 @@ else {
   if(saved?.token && saved.expires_at>Date.now()){
    const restore=async()=>{
     if(signingOut||saved.expires_at<=Date.now()||token&&token!==saved.token)return;
-    try{await enter(saved,"overview");}
+    try{await enter(saved);}
     catch(error){
      if(signingOut||token!==saved.token)return;
      token="";
@@ -725,7 +750,7 @@ function applyDirectoryAccess(level,force=false,inviteMode=inviteAccess){
  accountSearchRows=[];accountSearchSignature="";accountSearchHighlight="";
  clearTimeout(accountHighlightTimer);
  el("account-search").value="";hideAccountSearch();
- if(!visible&&inviteAccess==="hidden"&&!el("view-accounts").hidden)showView("overview");
+ if(!visible&&inviteAccess==="hidden"&&!el("view-accounts").hidden)showView("overview","replace");
 }
 function configureAccountCreation(){
  const canCreate=role==="root"||role==="admin";

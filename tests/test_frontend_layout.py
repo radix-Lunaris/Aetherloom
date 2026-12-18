@@ -54,6 +54,14 @@ class FrontendLayoutContractTests(unittest.TestCase):
         self.assertNotIn('append(el("appearance"))', script)
         self.assertIn('preferences:t("设置")', script)
 
+    def test_panel_history_preserves_the_entry_url(self):
+        script = (ASSETS / "panel" / "panel.js").read_text(encoding="utf-8")
+        self.assertIn('window.addEventListener("popstate"', script)
+        self.assertIn('history.pushState(state,"")', script)
+        self.assertIn('history.replaceState(state,"")', script)
+        self.assertIn('showView(savedView(event.state)||"overview","restore")', script)
+        self.assertIn('const state={navigationId,panelView:name}', script)
+
     def test_panel_motion_and_form_geometry(self):
         css = (ASSETS / "panel/panel.css").read_text(encoding="utf-8")
         for rule in re.findall(r"[^{}]*(?:point-field|world-stage)[^{}]*\{([^}]*)\}", css):
