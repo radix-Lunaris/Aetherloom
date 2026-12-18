@@ -930,6 +930,7 @@ body:has(#task-progress:not([hidden])) .page::after {content:"";display:block;he
 @keyframes island-sweep {to{transform:translateX(163%)}}
 
 
+.cx-dialog .github-download {display:inline-flex;align-items:center;gap:9px}
 #member-list .row { margin:10px 0; }
 
 .language-switch { width:auto; min-width:96px; min-height:36px; padding-inline:9px; }

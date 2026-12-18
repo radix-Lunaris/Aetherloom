@@ -185,9 +185,11 @@ window.Loom=(()=>{
   if(gateShown&&!manual)return;
   gateShown=true;
   const {main,d}=dialog(tr("需要更新|Update required|更新が必要"),"AETHERLOOM  /  VERSION");
+  const download=btn("前往 GitHub 下载|Download on GitHub|GitHub でダウンロード",()=>bridge({op:"download-update"}),"primary github-download");
+  download.prepend(el("github-mark").content.cloneNode(true));
   main.append(n("p",tr("客户端和服务器版本不同。离线启动与存档救援仍可使用。|Versions differ. Offline play and recovery remain available.|バージョンが異なります。オフライン起動と復旧は利用できます。")),
    bar(cell("客户端|Client|クライアント",info.local),cell("服务器|Server|サーバー",info.version)),
-   bar(btn("稍后更新|Later|後で",()=>d.close()),btn("前往下载|Download|ダウンロード",()=>bridge({op:"download-update"}),"primary")))
+   bar(btn("稍后更新|Later|後で",()=>d.close()),download))
  }
  async function checkGate(manual){
   const info=await bridge({op:"compat"});
