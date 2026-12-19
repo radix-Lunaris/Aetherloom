@@ -576,7 +576,7 @@ form .check-label { min-height: 40px; display: flex; align-items: center; align-
 .room-host, .room-meta { color: var(--muted); }
 .room-host { font-size: 10px; }
 .room-meta { margin: 6px 0 0; font-size: 11px; line-height: 1.6; }
-.room-source { display:flex;align-items:center;min-height:30px;width:fit-content;max-width:100%;padding:4px 9px;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:8px;background:color-mix(in srgb,var(--accent) 7%,var(--surface-strong));overflow-wrap:anywhere; }
+.room-source { width:fit-content;max-width:100%;overflow-wrap:anywhere; }
 .room-directory { overflow-wrap: anywhere; }
 .room-badge { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; font-weight: 650; white-space: nowrap; }
 .room-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }

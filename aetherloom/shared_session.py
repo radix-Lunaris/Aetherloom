@@ -69,16 +69,22 @@ class SharedSession:
         self.session_info={'room':room,'role':'待确认','phase':'created','mode':'AUTO','host':None,'epoch':None,'lan_port':None,'players':0,'message':'尚未开始连接'}
         self.start_timeout=max(120,min(1800,int(binding.get('launch_timeout',900))))
         def status(state):
+            if not isinstance(state, dict):
+                self.notify('network', {'channel':'network','stage':'忽略格式异常的连接事件'})
+                return
             self.notify('network',state)
-            if state.get('channel')!='data':return
-            self.data_states[state['session_id']]=state
-            peers={entry.get('peer') for entry in self.data_states.values() if entry.get('switch_phase')!='ended' and (entry.get('relay_ready') or entry.get('direct_ready'))}
+            session_id=state.get('session_id')
+            if state.get('channel')!='data' or not isinstance(session_id,str):return
+            self.data_states[session_id]=state
+            peers={entry.get('peer') for entry in self.data_states.values()
+                   if isinstance(entry,dict) and entry.get('switch_phase')!='ended'
+                   and (entry.get('relay_ready') or entry.get('direct_ready')) and isinstance(entry.get('peer'),str)}
             if self.session_info['phase'] in ('ready','active'):
                 phase='active' if peers or self.session_info['role']=='Player' else 'ready'
                 self.state(phase,players=len(peers))
             path=state.get('active_path')
-            if self.path_states.get(state['session_id'])!=path:
-                self.path_states[state['session_id']]=path
+            if self.path_states.get(session_id)!=path:
+                self.path_states[session_id]=path
                 self.notify('status','联机路径：'+{'relay':'中继','direct':'已验证P2P直连','reconnecting':'正在重连','none':'通道已关闭'}.get(path,str(path)))
         self.network=Network(url,token,self.api,on_status=status)
         self.bridge=None;self.guard=None

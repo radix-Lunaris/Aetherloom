@@ -7,6 +7,8 @@ import gzip,io,struct,zlib
 from pathlib import Path
 
 MAX_LEVEL=16*1024*1024
+MAX_NODES=2_000_000
+MAX_DEPTH=64
 
 class Reader:
     def __init__(self,data):self.data=data;self.pos=0;self.nodes=0
@@ -17,24 +19,29 @@ class Reader:
     def text(self):
         data=self.take(self.number('H')).replace(b'\xc0\x80',b'\0')
         return data.decode('utf-8','surrogatepass').encode('utf-16-le','surrogatepass').decode('utf-16-le','replace')
-    def payload(self,tag,depth=0):
+    def payload(self,tag,depth=0,capture=True):
         self.nodes+=1
-        if depth>64 or self.nodes>100000:raise ValueError('NBT结构过大或过深')
+        if depth>MAX_DEPTH or self.nodes>MAX_NODES:raise ValueError('NBT结构过大或过深')
         if tag in (1,2,3,4,5,6):return self.number({1:'b',2:'h',3:'i',4:'q',5:'f',6:'d'}[tag])
         if tag==8:return self.text()
         if tag in (7,11,12):
             count=self.number('i');self.take(count*{7:1,11:4,12:8}[tag]);return None
         if tag==9:
             subtype=self.number('B');count=self.number('i')
-            if count<0 or count>100000:raise ValueError('NBT列表长度无效')
-            for _ in range(count):self.payload(subtype,depth+1)
+            if count<0 or count>MAX_NODES:raise ValueError('NBT列表长度无效')
+            if subtype==0 and count:raise ValueError('NBT列表标签无效')
+            for _ in range(count):self.payload(subtype,depth+1,False)
             return None
         if tag==10:
-            result={}
+            result={} if capture else None
             while True:
                 subtype=self.number('B')
                 if subtype==0:return result
-                key=self.text();result[key]=self.payload(subtype,depth+1)
+                key=self.text()
+                child_capture=(capture.get(key,False) if isinstance(capture,dict) else capture)
+                value=self.payload(subtype,depth+1,child_capture)
+                if result is not None and (not isinstance(capture,dict) or key in capture):
+                    result[key]=value
         raise ValueError('未知NBT标签')
 
 def level_info(path):
@@ -50,7 +57,11 @@ def level_info(path):
     if len(data)>MAX_LEVEL:raise ValueError('level.dat解压后过大')
     reader=Reader(data)
     if reader.number('B')!=10:raise ValueError('世界元数据不是NBT复合根')
-    reader.text();root=reader.payload(10);value=root.get('Data',root)
+    reader.text()
+    fields={"LevelName":True,"LastPlayed":True,"Version":{"Name":True},"version":True,
+            "GameType":True,"Difficulty":True,"hardcore":True}
+    root=reader.payload(10,capture={"Data":fields,**fields})
+    value=root.get('Data',root)
     if not isinstance(value,dict):raise ValueError('世界Data字段无效')
     version=value.get('Version',{})
     if type(value.get('LastPlayed',0))!=int:raise ValueError('LastPlayed不是整数')
@@ -91,6 +102,12 @@ def discover(run, exclusions=()):
         if not (path/'level.dat').is_file() and not (path/'level.dat_old').is_file():continue
         record={'path':str(path.resolve()),'folder':path.name,'world_name':path.name,'game_version':'','error':None}
         try:record.update(level_info(path/'level.dat'))
-        except (OSError,ValueError,TypeError,struct.error,UnicodeError,zlib.error) as error:record['error']='元数据无法读取：'+str(error)
+        except (OSError,ValueError,TypeError,struct.error,UnicodeError,zlib.error) as error:
+            backup=path/'level.dat_old'
+            try:
+                record.update(level_info(backup))
+                record['metadata_warning']='已使用 level.dat_old 备份元数据'
+            except (OSError,ValueError,TypeError,struct.error,UnicodeError,zlib.error):
+                record['error']='元数据无法读取：'+str(error)
         found.append(record)
     return sorted(found,key=lambda row:row.get('last_played',0),reverse=True)

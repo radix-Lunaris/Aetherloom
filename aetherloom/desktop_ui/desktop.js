@@ -1,7 +1,7 @@
 "use strict";
 const el=id=>document.getElementById(id);
 const {t,banNotice}=window.AetherloomI18n;
-let state={},page="home",category="mods",localFiles=[],timer,refreshing=false,last=new Map();
+let state={},page="home",category="mods",localFiles=[],timer,refreshing=false,last=new Map(),worldScanKey="";
 const bodyOf=form=>Object.fromEntries(new FormData(form));
 function node(tag,text,cls){const item=document.createElement(tag);if(text!=null)item.textContent=text;if(cls)item.className=cls;return item;}
 function button(text,fn){const item=node("button",text);item.type="button";item.onclick=fn;return item;}
@@ -131,8 +131,10 @@ function drawRooms(){
    }
   } catch { /* Older room environments already contain display text. */ }
   card.append(node("p",(environment||t("未设置游戏环境"))+t(" · 所有者 ")+(room.owner||"—"),"room-meta"));
-  const sourceName=room.instance_name||binding?.instance_name||binding?.version||t("未记录");
-  card.append(node("p",t("源整合包 / 实例：")+sourceName,"room-meta room-source"));
+  const storedSource=String(room.instance_name||binding?.instance_name||"").trim();
+  const placeholderSource=/^(new|\.minecraft|minecraft|versions)$/i.test(storedSource);
+  const sourceName=(!placeholderSource&&storedSource)||binding?.version||t("未记录");
+  card.append(node("p",t("源：")+sourceName,"room-meta room-source"));
   if(bound)card.append(node("p",t("本机 ")+[binding.version,binding.name].filter(Boolean).join(" · "),"room-meta"));
   Loom.roomCard(room,card,head,row,bound,selected);
   target.append(card);
@@ -219,8 +221,13 @@ async function online(id,expected=null){
 }
 function bytes(n=0){const units=["B","KiB","MiB","GiB"];let i=0;while(n>=1024&&i<3){n/=1024;i++;}return n.toFixed(i?1:0)+" "+units[i];}
 function drawNetwork(){
- const net=state.network, target=el("network-content");
- const {phase,metrics,nat,peers}=net, counts=metrics.path_bytes||{};
+ const net=state.network||{}, target=el("network-content");
+ const phase=net.phase&&typeof net.phase==="object"?net.phase:{},
+       metrics=net.metrics&&typeof net.metrics==="object"?net.metrics:{},
+       nat=net.nat&&typeof net.nat==="object"?net.nat:{},
+       peers=Array.isArray(net.peers)?net.peers.filter(peer=>peer&&typeof peer==="object")
+        .map(peer=>({...peer,paths:Array.isArray(peer.paths)?peer.paths.filter(path=>path==="relay"||path==="direct"):[]})):[],
+       counts=metrics.path_bytes&&typeof metrics.path_bytes==="object"?metrics.path_bytes:{};
  const labels={created:t("准备启动"),preflight:t("核验环境"),claiming:t("申请托管"),syncing:t("同步世界"),connecting:t("建立连接"),loading:t("加载世界"),ready:t("等待玩家"),active:t("游戏中"),saving:t("正在保存"),uploading:t("上传存档"),inspection:t("离线检查"),failed:t("失败"),complete:t("完成"),ended:t("已结束")};
  const active=new Set(peers.flatMap(peer=>peer.paths));
  const summary=node("section",null,"network-card"), grid=node("dl",null,"network-grid");
@@ -345,7 +352,7 @@ function draw(){
   options(el("game-root"),state.roots.map(v=>[v,v]),state.root,t("选择根目录"));
   el("version-list").replaceChildren(...state.versions.map(version=>{
    const row=node("div",null,"row");
-   selectable(row,version.id===state.version,()=>call("version",{version:version.id}));
+   selectable(row,version.id===state.version,()=>selectGame("version",{version:version.id}));
    row.append(iconImage(instanceIcon(version,state.instance_icons[version.id]),version.icon_image),node("strong",version.id),
     node("span",[version.minecraft,version.loader,version.loader_version].filter(Boolean).join(" · ")));
    return row;
@@ -403,8 +410,14 @@ function renderFiles(){
   return row;
  }));
 }
-async function worldList(){
- const worlds=await call("worlds")||[];
+async function worldList(force=false){
+ if(!state.root||!state.version)return;
+ const key=state.root+"|"+state.version;
+ if(!force&&worldScanKey===key)return;
+ worldScanKey=key;
+ const worlds=await call("worlds");
+ if(!Array.isArray(worlds))return;
+ if(key!==state.root+"|"+state.version)return;
  el("world-list").replaceChildren(...worlds.map(world=>{
   const row=node("div",null,"row");row.append(node("strong",world.world_name),node("span",world.game_version||world.error||""));
   if(world.icon){const cover=node("img");cover.alt="";cover.width=42;cover.height=42;cover.src=world.icon;row.prepend(cover);}
@@ -418,9 +431,14 @@ document.querySelectorAll("[data-category]").forEach(b=>b.onclick=()=>{category=
 el("file-search").oninput=renderFiles;
 el("file-add").onclick=async()=>{await call("file_action",{category,mode:"add"});files();};
 el("file-open").onclick=()=>call("file_action",{category,mode:"open"});
-el("find-worlds").onclick=worldList;
-el("quick-version").onchange=e=>e.target.value&&call("version",{version:e.target.value});
-el("game-root").onchange=e=>e.target.value&&call("select_root",{root:e.target.value});
+el("find-worlds").onclick=()=>worldList(true);
+async function selectGame(action,payload){
+ const result=await call(action,payload);
+ if(result===undefined)return;
+ try{state=await window.pywebview.api.snapshot();last.clear();draw();worldScanKey="";worldList(true);}catch(error){toast(error.message||String(error));}
+}
+el("quick-version").onchange=e=>e.target.value&&selectGame("version",{version:e.target.value});
+el("game-root").onchange=e=>e.target.value&&selectGame("select_root",{root:e.target.value});
 const accountMenu = el("account-menu");
 let accountClose;
 accountMenu.onpointerenter = event => {
@@ -590,7 +608,7 @@ document.querySelector(".language-switch").onchange=async event=>{
  }
 };
 window.addEventListener("pywebviewready",async()=>{
- async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();document.documentElement.dataset.ready="true";}catch(e){toast(e.message);}setTimeout(tick,500);}
+ async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();document.documentElement.dataset.ready="true";if(state.root&&state.version&&worldScanKey!==state.root+"|"+state.version)worldList(true);}catch(e){toast(e.message);}setTimeout(tick,500);}
  tick();setInterval(refreshRooms,5000);
 });
 

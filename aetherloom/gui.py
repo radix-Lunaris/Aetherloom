@@ -1154,8 +1154,11 @@ class Window(ctk.CTk):
                     environment = ' '.join(part for part in parts if part)
                 self.label(row, (environment or '未设置环境')+' · 所有者 '+item['owner'], 11, MUTED).pack(anchor='w', padx=14)
                 bound=self.bindings.get(item['id'])
-                source_name=item.get('instance_name') or (bound.get('instance_name') or bound.get('version') if bound else None) or '未记录'
-                self.label(row, '源整合包 / 实例 · '+source_name, 11, MUTED).pack(anchor='w', padx=14, pady=(3,0))
+                source_name=item.get('instance_name') or ''
+                if source_name.casefold() in ('new','.minecraft','minecraft','versions'):
+                    source_name=''
+                source_name=source_name or (bound.get('version') if bound else None) or '未记录'
+                self.label(row, '源：'+source_name, 11, MUTED).pack(anchor='w', padx=14, pady=(3,0))
                 if state == 'recovery_required':
                     self.label(row, '上一任 Host 已断开，可按云端副本恢复', 11, MUTED).pack(anchor='w', padx=14)
                 bound=self.bindings.get(item['id'])
@@ -1226,10 +1229,10 @@ class Window(ctk.CTk):
                 if existing.get('head'):raise ValueError('已有权威存档，请使用恢复候选审批，不能直接覆盖')
                 room=existing['id']
                 api('/api/rooms/'+room,dict(name=name,environment=encode(environment),world=world.name,
-                                            instance_name=binding.get('instance_name',binding['version'])),method='PATCH')
+                                            instance_name=binding['version']),method='PATCH')
             else:
                 room=api('/api/rooms',dict(name=name,environment=encode(environment),world=world.name,
-                                           instance_name=binding.get('instance_name',binding['version'])))['id']
+                                           instance_name=binding['version']))['id']
             self.events.put((lambda _:self.note('正在发布 '+name+'，请勿打开此世界'),None,'notification'))
             lease=api('/api/rooms/'+room+'/claim',{})
             guard=LeaseGuard(api,room,lease)

@@ -43,7 +43,9 @@
 共享|Shared|共有
 共享世界|Shared worlds|共有ワールド
 共享房间|Shared rooms|共有ルーム
-源整合包 / 实例：|Source pack / instance: |元の Mod パック / インスタンス：
+源：|Source: |元：
+刷新|Refresh|更新
+自动扫描当前实例的本地世界，也可手动刷新；云存档副本不会列入。|Local worlds in the selected instance are scanned automatically. Refresh manually when needed; cloud-save copies are excluded.|選択中のインスタンスのローカルワールドを自動スキャンします。必要に応じて手動更新できます。クラウド保存のコピーは表示しません。
 未记录|Not recorded|未記録
 联机|Multiplayer|マルチプレイ
 联机状态|Network status|接続状況

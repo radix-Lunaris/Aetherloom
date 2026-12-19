@@ -112,6 +112,9 @@ class Desktop:
     def _notify(self, kind, value):
         with self.lock:
             if kind in ("session","progress","process","status"):
+                if kind in ("session", "progress") and not isinstance(value, dict):
+                    self._note("忽略格式异常的任务状态事件")
+                    return
                 key=value.get('phase') if kind=='session' else value.get('stage') if kind=='progress' else kind
                 title=value.get('message') if isinstance(value,dict) else str(value) if kind=='status' else ('Minecraft · PID '+str(value.pid) if value else '')
                 if title:
@@ -144,12 +147,16 @@ class Desktop:
             elif kind == "progress":
                 self.progress = value
             elif kind == "network":
+                if not isinstance(value, dict):
+                    self._note("忽略格式异常的联机状态事件")
+                    return
                 key = value.get("session_id")
                 if value.get("channel") == "metrics":
                     self.metrics = value
                 elif value.get("switch_phase") in TERMINAL:
-                    self.streams.pop(key, None)
-                elif key and value.get("peer"):
+                    if key:
+                        self.streams.pop(key, None)
+                elif key and isinstance(value.get("peer"), str) and value["peer"]:
                     self.streams[key] = value
             else:
                 self._note(value)
@@ -174,11 +181,14 @@ class Desktop:
     def _network(self):
         from .network_status import human_bytes
         peers = {}
-        data_peers = {state["peer"] for state in self.streams.values() if state.get("channel") == "data"}
-        for state in self.streams.values():
-            if state["peer"] not in data_peers:
+        streams = [state for state in self.streams.values() if isinstance(state, dict)]
+        data_peers = {state.get("peer") for state in streams
+                      if state.get("channel") == "data" and isinstance(state.get("peer"), str) and state.get("peer")}
+        for state in streams:
+            peer_id = state.get("peer")
+            if not isinstance(peer_id, str) or peer_id not in data_peers:
                 continue
-            peer = peers.setdefault(state["peer"], {"name": state["peer"], "paths": [], "target": False, "direct": False})
+            peer = peers.setdefault(peer_id, {"name": peer_id, "paths": [], "target": False, "direct": False})
             peer["target"] |= state.get("mode", "AUTO") != "RELAY"
             peer["direct"] |= bool(state.get("direct_ready"))
             path = state.get("active_path")
@@ -187,11 +197,18 @@ class Desktop:
             for key in ("direct_endpoint", "direct_rtt_ms", "relay_rtt_ms", "stage"):
                 if state.get(key) not in (None, ""):
                     peer[key] = state[key]
-        metrics = dict(self.metrics)
-        metrics["formatted"] = {key: human_bytes(metrics.get(key)) for key in ("speed_up","speed_down","bytes_up","bytes_down")}
-        return dict(peers=list(peers.values()), direct=sum(p["target"] and p["direct"] for p in peers),
-                    targets=sum(p["target"] for p in peers), metrics=metrics, nat=self.nat, phase=self.phase,
-                    presence=self.presence_count if self.presence_room == (self.phase.get("room") or self.data.get("selected_room")) else None)
+        metrics = dict(self.metrics) if isinstance(self.metrics, dict) else {}
+        formatted = {}
+        for key in ("speed_up","speed_down","bytes_up","bytes_down"):
+            try:formatted[key] = human_bytes(metrics.get(key))
+            except (TypeError,ValueError,OverflowError):formatted[key] = "0 B"
+        metrics["formatted"] = formatted
+        peer_rows = list(peers.values())
+        phase = self.phase if isinstance(self.phase, dict) else {}
+        return dict(peers=peer_rows, direct=sum(p["target"] and p["direct"] for p in peer_rows),
+                    targets=sum(p["target"] for p in peer_rows), metrics=metrics,
+                    nat=self.nat if isinstance(self.nat, dict) else {}, phase=phase,
+                    presence=self.presence_count if self.presence_room == (phase.get("room") or self.data.get("selected_room")) else None)
 
     def snapshot(self):
         with self.lock:
@@ -324,25 +341,7 @@ class Desktop:
 
     @staticmethod
     def _instance_label(root, version_dir):
-        """Read a launcher or modpack title from a few bounded metadata files."""
-        import json
-        root = root.resolve()
-        for path in (root / "modrinth.index.json", root / "manifest.json",
-                     version_dir / (version_dir.name + ".json")):
-            try:
-                if path.is_symlink() or not path.is_file() or path.stat().st_size > 256 * 1024:
-                    continue
-                if not path.resolve().is_relative_to(root):
-                    continue
-                data = json.loads(path.read_text(encoding="utf-8-sig"))
-                for key in ("name", "displayName", "instanceName", "title"):
-                    value = data.get(key) if isinstance(data, dict) else None
-                    if isinstance(value, str) and value.strip():
-                        return value.strip()[:100]
-            except (OSError, ValueError, TypeError):
-                continue
-        if root.name.casefold() in (".minecraft", "minecraft") and root.parent.name:
-            return root.parent.name[:100]
+        """Use the selected versions/ directory ID as the stable source label."""
         return version_dir.name[:100]
 
     def _pick_root(self, _payload):
@@ -676,7 +675,7 @@ class Desktop:
         run = self.data.get("run") or (isolated if isolation == "on" or isolation == "auto" and any((isolated / name).is_dir() for name in ("mods","saves","config")) else root)
         return {**{key:self.data.get(key,"") for key in OPTIONS},"root":root,"version":version,"run":str(run),
                 "name":role["name"],"uuid":identity,"skin_account":role.get("skin"),
-                "instance_name":next((v.get("source_name") or v["id"] for v in self.versions if v["id"]==version),version),
+                "instance_name":version,
                 "control_backend":"agent",
                 "memory":int(self.data.get("memory") or 4096),"java_mode":self.data.get("java_mode") or "auto",
                 "transfer_workers":int(self.data["transfer_workers"]),"host_presets":self.data.get("host_presets",{})}
@@ -782,10 +781,14 @@ class Desktop:
         if not room.get("membership_role", True):
             raise ValueError("请先加入此共享房间")
         binding = self._binding()
-        if not room.get("instance_name") and binding.get("instance_name") and room.get("can_manage") and self.api:
+        source_name = str(room.get("instance_name") or "").strip()
+        root_name = Path(binding["root"]).name.casefold()
+        parent_name = Path(binding["root"]).parent.name.casefold()
+        invalid_source = source_name.casefold() in {"new", "minecraft", ".minecraft", "versions", root_name, parent_name}
+        if (not source_name or invalid_source) and binding.get("version") and room.get("can_manage") and self.api:
             try:
-                self.api("/api/rooms/"+room["id"],{"instance_name":binding["instance_name"]},method="PATCH")
-                room["instance_name"]=binding["instance_name"]
+                self.api("/api/rooms/"+room["id"],{"instance_name":binding["version"]},method="PATCH")
+                room["instance_name"]=binding["version"]
             except (ValueError,OSError):
                 pass
         validate(describe(binding["root"], binding["version"]), room["environment"], backend="agent")
@@ -1035,7 +1038,7 @@ class Desktop:
                 raise ValueError("请确认存档版本和旧离线身份")
             java = self._java(binding)
             room = api("/api/rooms",dict(name=name,environment=encode(environment),world=world.name,
-                                           instance_name=binding.get("instance_name",binding["version"]))) ["id"]
+                                           instance_name=binding["version"])) ["id"]
             base = "/api/rooms/"+room
             guard = LeaseGuard(api,room,api(base+"/claim",{}))
             try:
