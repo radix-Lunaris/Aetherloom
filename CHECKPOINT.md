@@ -3,6 +3,8 @@
 - 对 9 个实际实例用客户端扫描逻辑做只读核对。Infinite Random III 使用 PCL/Logo.png，4 个使用 Forge 图标，2 个使用 NeoForge，1 个使用 Fabric，1 个纯原版使用钻石镐。
 - Infinite Random III 的实际 saves 下仅有 1 个带 cloud-world.json 的托管副本，客户端本地列表返回 0 项，符合预期。
 - 已将旧版自动写入的草方块和新手动选择分开处理。旧值缺少用户来源标记，原先手选草方块的用户可能需要重新选一次。
+- 发行提交 2bfc595 通过 [14 项 CI](https://github.com/radix-Lunaris/Aetherloom/actions/runs/50643218267)。已核实 EXE 内的实例库脚本和图标资源、服务端 BUILD_INFO、[v1.7.3](https://github.com/radix-Lunaris/Aetherloom/releases/tag/v1.7.3) 三份附件摘要。实际配置经扫描和前端图片选择函数核对，未启动本机游戏。
+- 上海 ECS 备份后已更新至 1.7.3，公网 API、面板均返回 HTTP 200，STUN 双端口响应和权威版本可用性检查通过。升级前后账号、房间、版本摘要一致。私有回执保存在 .local。
 
 # 1.7.2 发行与部署检查点
 
