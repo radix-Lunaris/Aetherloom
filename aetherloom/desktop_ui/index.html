@@ -347,10 +347,52 @@
     <svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></svg>
   </template>
   <dialog id="online-confirm" aria-labelledby="online-confirm-title" aria-describedby="online-confirm-world online-confirm-note">
+    <div class="launch-orbit" aria-hidden="true">
+      <svg viewBox="0 0 340 200" fill="none">
+        <defs>
+          <linearGradient id="orbit-spectrum" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="var(--orbit-bright)"/>
+            <stop offset=".53" stop-color="var(--orbit-color)"/>
+            <stop offset="1" stop-color="var(--orbit-deep)"/>
+          </linearGradient>
+          <mask id="orbit-window" maskUnits="userSpaceOnUse" x="-80" y="-80" width="160" height="160">
+            <circle id="orbit-remaining" r="65" pathLength="100" stroke="white" stroke-width="14" stroke-dasharray="100" transform="rotate(-90)"/>
+          </mask>
+          <path id="orbit-star" d="M0 -6 Q.7 -.8 5 0 Q.7 .8 0 6 Q-.7 .8 -5 0 Q-.7 -.8 0 -6Z"/>
+        </defs>
+        <g transform="translate(170 100)">
+          <g stroke="currentColor" stroke-width=".8" opacity=".21">
+            <ellipse rx="148" ry="32" transform="rotate(-15)"/>
+            <ellipse rx="128" ry="26" transform="rotate(-15)"/>
+            <circle r="83"/>
+          </g>
+          <g fill="currentColor">
+            <use href="#orbit-star" x="-121" y="11"/>
+            <use href="#orbit-star" x="114" y="-51"/>
+            <circle cx="-98" cy="50" r="2"/><circle cx="136" cy="-22" r="2"/>
+            <circle cx="-128" cy="-32" r="1.3"/><circle cx="105" cy="32" r="1.3"/>
+          </g>
+          <circle r="72" fill="var(--orbit-face)"/>
+          <circle r="77" pathLength="60" stroke="currentColor" stroke-width="3" stroke-dasharray=".13 .87" opacity=".62"/>
+          <circle r="53" stroke="var(--line-strong)"/>
+          <circle r="65" pathLength="100" stroke="var(--line)" stroke-width="7" stroke-linecap="round" stroke-dasharray="17 3" transform="rotate(-84.6)"/>
+          <g class="orbit-light" mask="url(#orbit-window)">
+            <circle r="65" pathLength="100" stroke="url(#orbit-spectrum)" stroke-width="7" stroke-linecap="round" stroke-dasharray="17 3" transform="rotate(-84.6)"/>
+          </g>
+          <g class="orbit-hand">
+            <path d="M0 -91 6 -83 0 -75 -6 -83Z" fill="currentColor"/>
+            <path d="M0 -91 6 -83H0Z" fill="white" opacity=".8"/>
+            <path d="M0 -83H6L0 -75Z" fill="var(--orbit-deep)"/>
+            <path d="M0 -69V-61" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>
+      <span id="orbit-digit"></span>
+    </div>
+    <progress id="online-countdown" max="5000" aria-label="自动启动倒计时"></progress>
     <h2 id="online-confirm-title">确认在线启动当前世界？</h2>
     <p id="online-confirm-world"></p>
     <p id="online-confirm-note">倒计时结束后自动启动，可随时取消。</p>
-    <progress id="online-countdown" max="5000" aria-label="自动启动倒计时"></progress>
     <div class="online-confirm-actions">
       <button id="online-confirm-cancel" type="button" autofocus>取消</button>
       <button id="online-confirm-start" type="button" class="primary">确认启动</button>

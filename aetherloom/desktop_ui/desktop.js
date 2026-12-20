@@ -152,13 +152,23 @@ function confirmOnlineStart(room, reservation){
  note.textContent=t("正在确认 Host 名额…");
  start.textContent=t("确认启动");
  start.disabled=true;
- progress.value=0;
+ const digit=el("orbit-digit"), arc=el("orbit-remaining"), hand=dialog.querySelector(".orbit-hand");
+ const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ function paint(remaining){
+  const elapsed=1-Math.min(1,Math.max(0,remaining/duration));
+  arc.setAttribute("stroke-dashoffset",100*elapsed);
+  hand.setAttribute("transform","rotate("+(-360*elapsed)+")");
+ }
+ digit.textContent="";
+ progress.removeAttribute("value");
+ paint(0);
  return new Promise(resolve=>{
-  let timer, finished=false;
+  let timer, frame, finished=false;
   function finish(accepted){
    if(finished)return;
    finished=true;
    clearTimeout(timer);
+   cancelAnimationFrame(frame);
    dialog.close();
    resolve(accepted);
   }
@@ -176,13 +186,26 @@ function confirmOnlineStart(room, reservation){
     note.textContent=ticket.host+" · "+Loom.tr("正在开服，倒计时结束后仅等待本次开服。|Preparing. Auto-join applies to this session only.|準備中。今回のみ自動参加します。");
    }
    start.disabled=false;
+   function animate(){
+    const remaining=deadline-performance.now();
+    paint(remaining);
+    if(!finished&&dialog.open&&remaining>0)frame=requestAnimationFrame(animate);
+   }
+   if(!reduced)animate();
    function update(){
     if(!dialog.open){finish(false);return;}
     const remaining=Math.max(0,deadline-performance.now());
     progress.value=remaining;
-    start.textContent=(ticket.wait?Loom.tr("确认等待（{seconds}s）|Wait ({seconds}s)|待機（{seconds}s）"):t("确认启动（{seconds}s）")).replace("{seconds}",Math.ceil(remaining/1000));
-    if(remaining>0)timer=setTimeout(update,Math.min(50,remaining));
-    else finish(true);
+    if(!remaining){finish(true);return;}
+    const seconds=String(Math.ceil(remaining/1000));
+    if(digit.textContent!==seconds){
+     digit.textContent=seconds;
+     if(reduced)paint(Number(seconds)*1000);
+     else digit.animate([{opacity:.65,transform:"translateY(3px) scale(.94)"},{opacity:1,transform:"none"}],
+                        {duration:200,easing:"ease-out"});
+     start.textContent=(ticket.wait?Loom.tr("确认等待（{seconds}s）|Wait ({seconds}s)|待機（{seconds}s）"):t("确认启动（{seconds}s）")).replace("{seconds}",seconds);
+    }
+    timer=setTimeout(update,Math.min(50,remaining));
    }
    update();
   },()=>finish(false));
