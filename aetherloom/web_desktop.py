@@ -12,7 +12,7 @@ import webbrowser
 
 from .cloud import API, APIError, CloudWorld, LeaseGuard
 from .diagnostics import close, configure, event, export_log, safe, setup
-from .environment import describe, encode, validate
+from .environment import describe, describe_manifest, encode, validate
 from .game_accounts import GameAccounts, OfflineSkinProfile, dpapi, skin_metadata, skin_property
 from .gui import Settings, physical_memory_mib
 from .launcher import game_uuid, inside, launch, manifest
@@ -98,6 +98,7 @@ class Desktop:
         self.data.setdefault("url", DEFAULT_URL)
         self.data.setdefault("transfer_workers", 32)
         self.data.setdefault("memory", 4096)
+        self._migrate_instance_icons()
         self._scan()
         self._save()
 
@@ -309,7 +310,9 @@ class Desktop:
             for item in sorted(directory.iterdir()):
                 if item.is_dir() and (item / (item.name + ".json")).is_file():
                     try:
-                        row = {"id":item.name, **describe(root, item.name)}
+                        metadata = manifest(Path(root), item.name)
+                        row = {"id":item.name, **describe_manifest(metadata, item.name)}
+                        row["auto_icon"] = self._loader_icon(metadata, row["loader"])
                         row["source_name"] = self._instance_label(Path(root), item)
                         icon = self._instance_icon(Path(root), item)
                         if icon:
@@ -322,20 +325,57 @@ class Desktop:
             self.data["version"] = ids[0] if ids else ""
 
     @staticmethod
+    def _loader_icon(metadata, loader):
+        # Keep display heuristics separate from the launch and room identity.
+        if loader != "vanilla":
+            return loader
+        main = str(metadata.get("mainClass", "")).lower()
+        patches = {str(p.get("id") or p.get("uid")).lower()
+                   for p in metadata.get("patches") or [] if isinstance(p, dict)}
+        for family, aliases in (
+                ("neoforge", {"neoforge", "net.neoforged"}),
+                ("quilt", {"quilt", "org.quiltmc.quilt-loader"}),
+                ("fabric", {"fabric", "net.fabricmc.fabric-loader"}),
+                ("forge", {"forge", "net.minecraftforge"})):
+            if patches & aliases or any(main.startswith(a + ".") for a in aliases):
+                return family
+        if main in ("net.minecraft.client.main.main", "net.minecraft.client.minecraft") and not (
+                metadata.get("inheritsFrom") or patches - {"game", "minecraft", "net.minecraft"}):
+            return "vanilla"
+        return "grass"
+
+    def _migrate_instance_icons(self):
+        # Older clients persisted the grass fallback when saving unrelated settings.
+        profiles = self.data.get("local_profiles", {})
+        current = profiles.get(self._profile_key(), {})
+        if self.data.get("icon") == "grass" and not current.get("icon_selected"):
+            self.data["icon"] = ""
+        for profile in profiles.values():
+            if profile.get("icon") == "grass" and not profile.get("icon_selected"):
+                profile["icon"] = ""
+
+    @staticmethod
     def _instance_icon(root, version_dir):
-        """Return a small, verified PNG data URI for an instance-owned icon."""
-        import base64
-        root = root.resolve()
-        for path in (version_dir / "icon.png", root / "icon.png"):
+        """Only use artwork owned by this version, never a shared root icon."""
+        from PIL import Image
+        try:
+            folder = version_dir.resolve()
+            if folder.parent != root.resolve() / "versions":
+                return ""
+        except (OSError, RuntimeError):
+            return ""
+        for name in ("icon.png", "PCL/Logo.png", ".hmcl/icon.png", "logo.png",
+                     "instance.png", "pack.png", ".minecraft/icon.png"):
+            path = folder / name
             try:
-                if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+                if path.is_symlink() or path.resolve() != path or not path.is_file():
                     continue
-                if not path.resolve().is_relative_to(root):
-                    continue
-                payload = path.read_bytes()
-                if payload.startswith(b"\x89PNG\r\n\x1a\n"):
-                    return "data:image/png;base64," + base64.b64encode(payload).decode("ascii")
-            except (OSError, ValueError):
+                limit = 4 * 1024 * 1024
+                with path.open("rb") as stream:
+                    payload = stream.read(limit + 1)
+                if len(payload) <= limit and payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                    return Desktop._image_data(payload, max_pixels=4096**2)
+            except (OSError, ValueError, RuntimeError, SyntaxError, Image.DecompressionBombError):
                 continue
         return ""
 
@@ -437,7 +477,7 @@ class Desktop:
                 raise ValueError("主题色必须为六位十六进制颜色")
             if "background_opacity" in body and not 0 <= int(body["background_opacity"]) <= 100:
                 raise ValueError("背景图可见度须为 0–100")
-            if "icon" in body and body["icon"] not in ("","grass","ore","pumpkin","bee","fox","slime","forge","neoforge","fabric","quilt"):
+            if "icon" in body and body["icon"] not in ("","grass","ore","pumpkin","bee","fox","slime","forge","neoforge","fabric","quilt","vanilla"):
                 raise ValueError("未知实例图标")
             if "url" in body and not self._server_url(body["url"]):
                 raise ValueError("请输入有效的 HTTPS 服务地址")
@@ -458,6 +498,7 @@ class Desktop:
             if "icon" in body and self.data.get("version"):
                 profile = self.data.setdefault("local_profiles",{}).setdefault(self._profile_key(),{})
                 profile["icon"] = body["icon"]
+                profile["icon_selected"] = bool(body["icon"])
             if "log_level" in body:
                 configure(body["log_level"])
             self._save()
@@ -662,6 +703,16 @@ class Desktop:
             raise ValueError("请先登录 Aetherloom")
         return self.api
 
+    def _run_directory(self, root, version):
+        if self.data.get("run"):
+            return self.data["run"]
+        isolated = inside(Path(root), "versions/" + version)
+        isolation = self.data.get("isolation") or "auto"
+        if isolation == "on" or (isolation == "auto" and any(
+                (isolated / name).is_dir() for name in ("mods", "saves", "config"))):
+            return isolated
+        return root
+
     def _binding(self):
         root, version = self.data.get("root"), self.data.get("version")
         if not root or not version:
@@ -670,9 +721,7 @@ class Desktop:
         role = self.data["desktop_roles"].get(identity)
         if not role:
             raise ValueError("请先创建并选择离线角色")
-        isolated = inside(Path(root),"versions/"+version)
-        isolation = self.data.get("isolation","auto")
-        run = self.data.get("run") or (isolated if isolation == "on" or isolation == "auto" and any((isolated / name).is_dir() for name in ("mods","saves","config")) else root)
+        run = self._run_directory(root, version)
         return {**{key:self.data.get(key,"") for key in OPTIONS},"root":root,"version":version,"run":str(run),
                 "name":role["name"],"uuid":identity,"skin_account":role.get("skin"),
                 "instance_name":version,
@@ -929,12 +978,12 @@ class Desktop:
                    lambda _:self._note("Java 下载完成"))
 
     @staticmethod
-    def _image_data(payload, head=False):
+    def _image_data(payload, head=False, *, max_pixels=1024**2):
         import base64
         from io import BytesIO
         from PIL import Image
         with Image.open(BytesIO(payload)) as image:
-            if image.width*image.height > 1048576:
+            if image.width*image.height > max_pixels:
                 raise ValueError("图片尺寸超出范围")
             image = image.convert("RGBA")
             if head:
@@ -977,7 +1026,13 @@ class Desktop:
 
     def _worlds(self, _body):
         from .worlds import discover
-        worlds = discover(self._binding()["run"],[b["world"] for b in self.data.get("room_bindings",{}).values() if b.get("world")])
+        with self.lock:
+            root, version = self.data.get("root"), self.data.get("version")
+            if not root or not version:
+                return []
+            run = self._run_directory(root, version)
+            excluded = [b["world"] for b in self.data.get("room_bindings", {}).values() if b.get("world")]
+        worlds = discover(run, excluded)
         for world in worlds:
             path = Path(world["path"]) / "icon.png"
             try:

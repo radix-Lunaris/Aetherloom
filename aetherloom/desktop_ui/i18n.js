@@ -121,6 +121,7 @@
 实例图标|Instance icon|インスタンスアイコン
 选择图标|Choose icon|アイコンを選択
 选择实例图标|Choose an instance icon|インスタンスアイコンを選択
+实例自带图标|Instance artwork|インスタンスのアイコン
 按加载器自动|Use loader icon|ローダーのアイコンを使用
 草方块|Grass block|草ブロック
 蜜蜂|Bee|ミツバチ

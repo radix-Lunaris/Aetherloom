@@ -37,15 +37,17 @@ function refreshRooms(){
  refreshing=true;
  call("refresh").finally(()=>refreshing=false);
 }
-const icons = {grass:"草方块",ore:"矿石",pumpkin:"南瓜",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",
+const icons = {vanilla:"原版",grass:"草方块",ore:"矿石",pumpkin:"南瓜",bee:"蜜蜂",fox:"狐狸",slime:"史莱姆",
  forge:"Forge 铁砧",neoforge:"NeoForge 狐狸",fabric:"Fabric",quilt:"Quilt"};
 function iconImage(key,custom=""){
  const image=node("img");image.alt="";image.width=32;image.height=32;
- image.src=custom||(["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"instance-"+key+".png");
+ const fallback=key==="vanilla"?"avatar-pickaxe.png":
+  ["forge","neoforge","fabric","quilt"].includes(key)?"loader-"+key+".png":"instance-"+key+".png";
+ image.src=custom||fallback;
  return image;
 }
 function instanceIcon(version,override){
- const key=override||version?.loader;
+ const key=Object.hasOwn(icons,override)?override:(version?.auto_icon||version?.loader);
  return Object.hasOwn(icons,key)?key:"grass";
 }
 function selectable(row,selected,select){
@@ -410,14 +412,20 @@ function renderFiles(){
   return row;
  }));
 }
+function worldDirectoryKey(){
+ return JSON.stringify([state.root,state.version,state.settings.run,state.settings.isolation,state.user?.name]);
+}
+let scanSequence=0;
 async function worldList(force=false){
  if(!state.root||!state.version)return;
- const key=state.root+"|"+state.version;
+ const key=worldDirectoryKey();
  if(!force&&worldScanKey===key)return;
+ const request=++scanSequence;
+ if(key!==worldScanKey)el("world-list").replaceChildren();
  worldScanKey=key;
  const worlds=await call("worlds");
  if(!Array.isArray(worlds))return;
- if(key!==state.root+"|"+state.version)return;
+ if(request!==scanSequence||key!==worldDirectoryKey())return;
  el("world-list").replaceChildren(...worlds.map(world=>{
   const row=node("div",null,"row");row.append(node("strong",world.world_name),node("span",world.game_version||world.error||""));
   if(world.icon){const cover=node("img");cover.alt="";cover.width=42;cover.height=42;cover.src=world.icon;row.prepend(cover);}
@@ -435,7 +443,7 @@ el("find-worlds").onclick=()=>worldList(true);
 async function selectGame(action,payload){
  const result=await call(action,payload);
  if(result===undefined)return;
- try{state=await window.pywebview.api.snapshot();last.clear();draw();worldScanKey="";worldList(true);}catch(error){toast(error.message||String(error));}
+ try{state=await window.pywebview.api.snapshot();last.clear();draw();await worldList();}catch(error){toast(error.message||String(error));}
 }
 el("quick-version").onchange=e=>e.target.value&&selectGame("version",{version:e.target.value});
 el("game-root").onchange=e=>e.target.value&&selectGame("select_root",{root:e.target.value});
@@ -572,13 +580,15 @@ settings.accent.oninput=previewAppearance;
 settings.background_opacity.oninput=previewAppearance;
 function currentVersion(){return state.versions?.find(v=>v.id===state.version);}
 function displayIcon(){
- const key=instanceIcon(currentVersion(),settings.icon.value);
- el("choose-icon").replaceChildren(iconImage(key),document.createTextNode(settings.icon.value?t(icons[key]):t("按加载器自动")));
+ const version=currentVersion(),key=instanceIcon(version,settings.icon.value);
+ const label=version?.icon_image?"实例自带图标":settings.icon.value?icons[key]:"按加载器自动";
+ el("choose-icon").replaceChildren(iconImage(key,version?.icon_image),document.createTextNode(t(label)));
 }
 el("choose-icon").onclick=()=>{
- el("icon-grid").replaceChildren(...Object.entries({"":t("按加载器自动"),...icons}).map(([key,label])=>{
+ const artwork=currentVersion()?.icon_image;
+ el("icon-grid").replaceChildren(...Object.entries({"":artwork?"实例自带图标":"按加载器自动",...icons}).map(([key,label])=>{
   const option=button(t(label),()=>{settings.icon.value=key;displayIcon();el("instance-icons").close();});
-  option.prepend(iconImage(instanceIcon(currentVersion(),key)));
+  option.prepend(iconImage(instanceIcon(currentVersion(),key),key?"":artwork));
   option.setAttribute("aria-pressed",String(key===settings.icon.value));
   return option;
  }));
@@ -608,7 +618,7 @@ document.querySelector(".language-switch").onchange=async event=>{
  }
 };
 window.addEventListener("pywebviewready",async()=>{
- async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();document.documentElement.dataset.ready="true";if(state.root&&state.version&&worldScanKey!==state.root+"|"+state.version)worldList(true);}catch(e){toast(e.message);}setTimeout(tick,500);}
+ async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();document.documentElement.dataset.ready="true";if(state.root&&state.version&&worldScanKey!==worldDirectoryKey())worldList(true);}catch(e){toast(e.message);}setTimeout(tick,500);}
  tick();setInterval(refreshRooms,5000);
 });
 

@@ -43,7 +43,10 @@ def game_release(data):
 
 
 def describe(root, version):
-    data = manifest(Path(root), version)
+    return describe_manifest(manifest(Path(root), version), version)
+
+
+def describe_manifest(data, version):
     args = data.get('arguments', {}).get('game', [])
     def flag(name):
         return game_flag(args, name)

@@ -551,10 +551,20 @@ class PolishedWindow(Window):
                hover_color=SELECTED,command=lambda:self.show("versions"),width=180).pack(fill="x",padx=3,pady=4)
 
     def loader_image(self,version,size=42):
-        family=version.get("loader") or "vanilla"
+        if artwork := version.get("icon_image"):
+            key = (artwork, size)
+            if key not in self.avatar_cache:
+                image = Image.open(BytesIO(base64.b64decode(artwork.split(",", 1)[1])))
+                self.avatar_cache[key] = ctk.CTkImage(image, size=(size, size))
+            return self.avatar_cache[key]
+        family=version.get("auto_icon") or version.get("loader")
         choice=self.controller.data.get("local_profiles",{}).get(self.controller.data.get("root","")+"|"+version.get("id",""),{}).get("icon")
-        path=ASSETS/(family+".png")
-        if choice in ("grass","ore","pumpkin"):path=Path(__file__).with_name("desktop_ui")/("instance-"+choice+".png")
+        key=choice or family
+        folder=Path(__file__).with_name("desktop_ui")
+        if key=="vanilla":path=folder/"avatar-pickaxe.png"
+        elif key in ("forge","neoforge","fabric","quilt"):path=folder/("loader-"+key+".png")
+        elif key in ("grass","ore","pumpkin","bee","fox","slime"):path=folder/("instance-"+key+".png")
+        else:path=folder/"instance-grass.png"
         if not path.is_file():path=Path(__file__).with_name("desktop_ui")/"instance-grass.png"
         key=(str(path),size)
         if key not in self.avatar_cache:self.avatar_cache[key]=ctk.CTkImage(Image.open(path),size=(size,size))

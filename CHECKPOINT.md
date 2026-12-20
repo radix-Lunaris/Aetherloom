@@ -1,3 +1,9 @@
+# 1.7.3 实例库和存档检查
+
+- 对 9 个实际实例用客户端扫描逻辑做只读核对。Infinite Random III 使用 PCL/Logo.png，4 个使用 Forge 图标，2 个使用 NeoForge，1 个使用 Fabric，1 个纯原版使用钻石镐。
+- Infinite Random III 的实际 saves 下仅有 1 个带 cloud-world.json 的托管副本，客户端本地列表返回 0 项，符合预期。
+- 已将旧版自动写入的草方块和新手动选择分开处理。旧值缺少用户来源标记，原先手选草方块的用户可能需要重新选一次。
+
 # 1.7.2 发行与部署检查点
 
 - 发行提交为 `d52c7bb`，已通过 [Core checks](https://github.com/radix-Lunaris/Aetherloom/actions/runs/50514358749)。[v1.7.2](https://github.com/radix-Lunaris/Aetherloom/releases/tag/v1.7.2) 的标签和服务端 BUILD_INFO 指向同一提交，三份附件的 SHA-256 均与本地一致。1.7.1 的包内来源记录错误，保留原发行附件，使用 1.7.2 升级。
