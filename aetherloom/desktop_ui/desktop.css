@@ -619,7 +619,6 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
   --orbit-color: color-mix(in srgb, var(--accent) 80%, var(--text));
   --orbit-bright: color-mix(in srgb, var(--orbit-color) 64%, var(--mint));
   --orbit-deep: color-mix(in srgb, var(--orbit-color) 78%, var(--text));
-  --orbit-face: color-mix(in srgb, var(--surface-strong) 94%, var(--orbit-color));
   width: min(408px,calc(100vw - 36px));
   padding: 12px 26px 24px;
   text-align: center;
@@ -633,11 +632,15 @@ dialog[open] { animation: dialog-enter .24s ease-out; }
   display:grid; place-items:center; width:100%; max-width:min(340px,59vh);
   margin:0 auto 8px; color:var(--orbit-color); pointer-events:none;
 }
-.launch-orbit svg, #orbit-digit { grid-area:1/1; }
+.launch-orbit canvas, .launch-orbit svg, #orbit-digit { grid-area:1/1; }
+.launch-orbit canvas { width:100%; display:block; aspect-ratio:17/10; }
+.launch-orbit:not(.has-disk) canvas { visibility:hidden; }
+.launch-orbit.has-disk #orbit-digit { color:#fff; text-shadow:0 1px 6px #060819; }
+.launch-orbit.has-disk #orbit-digit:empty::before { color:#ffe6b5; }
 .launch-orbit svg { width:100%; overflow:visible; }
 .orbit-light { filter:drop-shadow(0 0 5px var(--accent-soft)); }
 .orbit-hand { filter:drop-shadow(0 0 4px color-mix(in srgb,currentColor 50%,transparent)); }
-#orbit-digit { color:var(--text); font:600 clamp(36px,9vh,56px)/1 "Segoe UI",sans-serif; font-variant-numeric:tabular-nums; }
+#orbit-digit { color:var(--text); font:600 clamp(32px,8vh,49px)/1 "Segoe UI",sans-serif; font-variant-numeric:tabular-nums; }
 #orbit-digit:empty::before { content:"···"; color:var(--orbit-color); font-size:30px; vertical-align:middle; }
 .online-confirm-actions { display:grid; grid-template-columns:2fr 3fr; gap:12px; margin-top:22px; }
 .online-confirm-actions button { min-height:43px; padding-inline:10px; border-radius:13px; font-size:14px; }

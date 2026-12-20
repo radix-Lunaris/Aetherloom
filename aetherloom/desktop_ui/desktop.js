@@ -154,8 +154,14 @@ function confirmOnlineStart(room, reservation){
  start.disabled=true;
  const digit=el("orbit-digit"), arc=el("orbit-remaining"), hand=dialog.querySelector(".orbit-hand");
  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const orbit=dialog.querySelector(".launch-orbit");
+ let disk;
  function paint(remaining){
   const elapsed=1-Math.min(1,Math.max(0,remaining/duration));
+  if(disk){
+   try{disk(elapsed);}
+   catch{disk=null;orbit.classList.remove("has-disk");}
+  }
   arc.setAttribute("stroke-dashoffset",100*elapsed);
   hand.setAttribute("transform","rotate("+(-360*elapsed)+")");
  }
@@ -176,6 +182,11 @@ function confirmOnlineStart(room, reservation){
   cancel.onclick=()=>finish(false);
   dialog.oncancel=event=>{event.preventDefault();finish(false);};
   dialog.showModal();
+  try{
+   disk=createLaunchDisk(orbit.querySelector("canvas"));
+   if(disk)disk(0);
+  }catch{disk=null;}
+  orbit.classList.toggle("has-disk",Boolean(disk));
   reservation.then(ticket=>{
    if(finished)return;
    if(!ticket){finish(false);return;}
