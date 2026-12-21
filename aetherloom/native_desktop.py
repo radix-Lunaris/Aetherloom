@@ -520,8 +520,8 @@ class Window(ctk.CTk):
             release()
             return
         if not body.get("join_only") and room in self.state_data.get("pending_rooms", ()):
-            if not messagebox.askyesno("归档本地存档",
-                    "本机有未提交的存档。是否归档本地副本并使用云存档重新开服？", parent=self):
+            if not messagebox.askyesno("确认覆盖托管副本",
+                    "继续将用云端版本覆盖本机未上传进度，无法撤销。确定继续？取消后可做离线恢复检查。", parent=self):
                 release()
                 return
             body["restart"] = True

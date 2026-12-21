@@ -237,7 +237,7 @@ async function online(id,expected=null){
   if(ticket.wait){Loom.wait(room,ticket);return;}
   if(ticket.recover&&!confirm(t("上一位 Host 未完成上传。使用最近权威版本接管？")))return;
   const needsRestart=!ticket.join_only&&state.pending_rooms?.includes(id);
-  const restart=needsRestart&&confirm(t("本机有未提交存档。归档原始副本后，使用最新云存档重新开服？取消可在房间内选择离线恢复检查。"));
+  const restart=needsRestart&&confirm(t("本机有未提交的托管进度。继续将用云端版本覆盖它，无法撤销。确定继续？取消后可先做离线恢复检查。"));
   if(needsRestart&&!restart)return;
   const binding=state.bindings[id];
   const previous=binding?.root===state.root&&binding?.version===state.version?state.bound_identity[id]?.replaceAll("-",""):null;

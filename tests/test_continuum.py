@@ -34,6 +34,22 @@ class ContinuumTests(unittest.TestCase):
                                json=dict(username=user,password="mock-password")).json()["token"]
         return {"Authorization":"Bearer "+token,"X-Aetherloom-Version":__version__}
 
+    def test_activity_uses_last_session_role_and_separate_totals(self):
+        from aetherloom import timeline
+        with self.store.connect() as c:
+            for epoch,host,player in [(1,'owner','guest'),(2,'guest','owner')]:
+                timeline.visit(c,self.room,epoch,host,'host',100*epoch)
+                timeline.visit(c,self.room,epoch,player,'player',100*epoch+3)
+                timeline.finish(c,self.room,epoch,100*epoch+10)
+        result=self.client.get(self.base+'/activity',headers=self.member).json()
+        self.assertEqual(result['epoch'],2)
+        self.assertEqual(result['stats']['owner']['last_role'],'player')
+        self.assertEqual(result['stats']['guest']['last_role'],'host')
+        self.assertEqual(result['uptime'],20)
+        for row in result['stats'].values():
+            self.assertEqual((row['seconds'],row['host'],row['player'],row['count'],row['plays']),(17,10,7,1,1))
+        self.assertEqual(self.client.get(self.base+'/versions',headers=self.member).json()['last_host'],'guest')
+
     def test_gate_scope_and_expiry(self):
         lease=self.store.claim(self.room,"owner")
         h=self.store.put_blob(b"x")

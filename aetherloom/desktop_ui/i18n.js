@@ -500,7 +500,7 @@ Aetherloom 启动你已安装的游戏，不调用外部启动器。共享世界
 创建独立副本进行离线检查并提交恢复候选？|Create a separate copy for offline recovery review?|オフライン復旧確認用のコピーを作成しますか？
 上一任 Host 已断开，可按云端副本恢复|The previous host disconnected. The cloud copy is available for recovery.|前のホストが切断されました。クラウドコピーから復旧できます。
 上一位 Host 未完成上传。使用最近权威版本接管？|The previous host did not finish uploading. Take over from the latest cloud save?|前のホストはアップロードを完了していません。最新のクラウドセーブを引き継ぎますか？
-本机有未提交存档。归档原始副本后，使用最新云存档重新开服？取消可在房间内选择离线恢复检查。|An unsubmitted local save exists. Archive it and start from the latest cloud save? Cancel to inspect the recovery copy offline.|未送信のローカルセーブがあります。アーカイブして最新のクラウドセーブから起動しますか？キャンセルするとオフラインで確認できます。
+本机有未提交的托管进度。继续将用云端版本覆盖它，无法撤销。确定继续？取消后可先做离线恢复检查。|An unsubmitted local save exists. Permanently overwrite it with the latest cloud save? Cancel to inspect the recovery copy offline.|未送信のローカルセーブがあります。クラウド版で上書きしますか？元に戻せません。キャンセルするとオフラインで確認できます。
 房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？|This room last used a different UUID. Continue with the current profile and its inventory?|前回とゲーム UUID が異なります。現在のプロフィールと所持品で続行しますか？
 生成清理副本？选择取消可仅预览。|Create a cleaned copy? Cancel to preview only.|整理済みコピーを作成しますか？キャンセルするとプレビューのみ表示します。
 确认存档和当前离线角色匹配？|Confirm the save matches the active offline profile?|セーブと現在のオフラインプロフィールが一致していますか？

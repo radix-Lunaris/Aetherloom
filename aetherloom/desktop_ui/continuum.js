@@ -54,7 +54,15 @@ window.Loom=(()=>{
   box.append(bar(cell("世界运行|World time|稼働時間",duration(data.uptime)),cell("托管次数|Sessions|回数",total),cell("创建时间|Created|作成",time(data.created))));
   for(const [name,s] of Object.entries(data.stats)){
    const row=n("div",null,"cx-line");
-   row.append(n("b",name),n("span",duration(s.seconds)),n("small","Host · "+duration(s.host)+" × "+s.count));box.append(row)
+   const label=n("b",name);
+   if(s.last_role && s.last_epoch===data.epoch){
+    const prefix=s.online?tr("在线|Online|オンライン"):tr("最近一局|Last session|直近の回");
+    label.append(n("small",prefix+" · "+(s.last_role==="host"?"Host":"Player"),"cx-role cx-"+s.last_role));
+   }
+   const split=n("div",null,"cx-playtime");
+   if(s.count)split.append(n("small",tr("累计托管|Hosted|ホスト累計")+" · "+duration(s.host)+" × "+s.count));
+   if(s.plays||s.seconds>s.host)split.append(n("small",tr("累计参与|Joined|参加累計")+" · "+duration(s.player??s.seconds-s.host)+(s.plays?" × "+s.plays:"")));
+   row.append(label,n("span",duration(s.seconds)),split);box.append(row)
   }
   const feed=n("div",null,"cx-feed"),more=btn("加载更多|Load more|さらに表示",async()=>append((await request(r,"activity?offset="+offset)).items));
   function append(items){
@@ -72,7 +80,7 @@ window.Loom=(()=>{
   const data=await request(r,"versions"),head=data.items.find(v=>v.current);
   const refresh=async()=>{box.replaceChildren();await historyPage(r,box,d);if(desktop)refreshRooms();else refreshPanel()};
   const candidates=data.items.filter(v=>v.candidate);
-  if(r.state==="recovery_required"||candidates.length||desktop&&state.pending_rooms?.includes(r.id)){
+  if(r.state==="recovery_required"||candidates.length||desktop&&(state.pending_rooms?.includes(r.id)||state.legacy_pending?.includes(r.id))){
    const warning=n("section",null,"cx-warning");
    warning.append(n("b",tr("存档恢复中心|Recovery center|復旧センター")),n("p",[
     "Host · "+(data.last_host||"—"),tr("最后活动|Last activity|最終活動")+" "+time(data.last_seen*1000),
@@ -81,7 +89,7 @@ window.Loom=(()=>{
    if(!candidates.length)warning.append(n("p",data.manage?tr("暂无恢复候选"):tr("可联系房主检查恢复候选|Contact the owner to review copies|管理者に候補の確認を依頼")));
    if(desktop){
     const ops=bar(btn("继续等待|Wait|待機",()=>d.close()));
-    if(state.pending_rooms?.includes(r.id))ops.append(btn("离线恢复检查",async()=>{
+    if((state.pending_rooms?.includes(r.id)||state.legacy_pending?.includes(r.id)))ops.append(btn("离线恢复检查",async()=>{
       if(await confirmBox(tr("离线恢复检查"),tr("创建独立副本进行离线检查并提交恢复候选？"))){d.close();call("recovery",{room:r.id,inspection:true})}
     }));
     if(["idle","recovery_required"].includes(r.state)&&head?.available)ops.append(btn("从云端继续|Continue from cloud|クラウドから再開",()=>{d.close();online(r.id)},"primary"));
@@ -227,7 +235,7 @@ window.Loom=(()=>{
   const binding=state.bindings[r.id];
   if(!binding||binding.root!==state.root||binding.version!==state.version)return "选择游戏实例|Choose instance|インスタンス選択";
   if(waiting?.id===r.id)return "取消等待|Cancel wait|待機解除";
-  if(state.pending_rooms?.includes(r.id)&&r.state==="idle")return "查看恢复方案|Recovery|復旧";
+  if((state.pending_rooms?.includes(r.id)||state.legacy_pending?.includes(r.id))&&r.state==="idle")return "查看恢复方案|Recovery|復旧";
   if(r.reserved)return "正在确认启动|Confirming|確認中";
   if(r.state==="preparing")return r.host&&r.head?"就绪后加入|Join when ready|準備完了後に参加":"准备中";
   return ({ready:"加入世界|Join world|参加",uploading:"正在同步存档|Syncing|同期中",recovery_required:"查看恢复方案|Recovery|復旧",idle:"托管并进入|Host & play|ホストで開始"})[r.state]||"在线启动"
@@ -249,7 +257,7 @@ window.Loom=(()=>{
    if(state.room!==r.id)return;
   }
   if(state.missing_role===r.id){say(tr("角色已删除，请重新选择|Select a role again|キャラクターを選択してください"));return show("accounts")}
-  if(r.state==="recovery_required"||state.pending_rooms?.includes(r.id)&&r.state==="idle")return detail(r,"history");
+  if(r.state==="recovery_required"||(state.pending_rooms?.includes(r.id)||state.legacy_pending?.includes(r.id))&&r.state==="idle")return detail(r,"history");
   if(r.reserved||r.state==="uploading"||!r.head)return detail(r);
   return online(r.id)
  }

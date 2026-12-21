@@ -3,7 +3,7 @@
 MCsaves-sync scanner/level_info informed the layout and metadata fields.
 This reader is original, bounded code; never walks region files or disks.
 """
-import gzip,io,struct,zlib
+import gzip,io,json,struct,zlib
 from pathlib import Path
 
 MAX_LEVEL=16*1024*1024
@@ -84,21 +84,53 @@ def publication_needs_version_confirmation(metadata, expected):
             return True
     raise ValueError(f'存档版本 {version or "未知"} 与游戏 {expected} 不同，请先在个人模式核对并保存为目标版本')
 
-def managed_world(path, exclusions=()):
+def migrate_publications(data):
+    """Old publishers bound the original save. Migrate settings only."""
+    groups=[data.get("room_bindings",{}),*data.get("instance_bindings",{}).values()]
+    for group in groups:
+        for room,binding in group.items():
+            if not binding.get("world") or not binding.get("run") or not room.isalnum():
+                continue
+            old=Path(binding["world"])
+            saves=Path(binding["run"])/"saves"
+            if old.parent!=saves or old.name.casefold().startswith("aetherloom-"):
+                continue
+            data.setdefault("published_sources",{})[str(old)]=room
+            if (old/".aetherloom/pending-session.json").is_file():
+                data.setdefault("legacy_recovery",{})[room]=binding.copy()
+            binding["world"]=str(saves/("Aetherloom-"+room))
+
+
+def managed_world(path, exclusions=(), published=None):
     path=Path(path)
     normalized=path.resolve()
     if any(normalized==Path(value).resolve() for value in exclusions):
         return True
-    return (path.name.startswith("Aetherloom-") or
-            (path/".aetherloom"/"cloud-world.json").exists() or
-            (path/".aetherloom"/"pending-session.json").exists())
+    control=path/".aetherloom"
+    if (path.name.casefold().startswith("aetherloom-") or
+            (control/"pending-session.json").exists() or (control/"incomplete").exists()):
+        return True
+    marker=control/"cloud-world.json"
+    if not marker.exists():
+        return False
+    # A marker alone never proves local origin. Require the old publication
+    # binding, the same path and a matching room identifier.
+    for source,room in (published or {}).items():
+        if Path(source).resolve()==normalized and not marker.is_symlink():
+            try:
+                if marker.stat().st_size<=4096 and json.loads(marker.read_text(encoding="utf8"))=={"room":room}:
+                    return False
+            except (ValueError,OSError):
+                pass
+    return True
 
-def discover(run, exclusions=()):
+
+def discover(run, exclusions=(), published=None):
     run=Path(run).resolve();saves=run/'saves';found=[]
     if not saves.is_dir() or saves.is_symlink() or not saves.resolve().is_relative_to(run):return []
     for path in sorted(saves.iterdir())[:1000]:
         if path.is_symlink() or not path.is_dir() or not path.resolve().is_relative_to(saves.resolve()):continue
-        if managed_world(path,exclusions):continue
+        if managed_world(path,exclusions,published):continue
         if not (path/'level.dat').is_file() and not (path/'level.dat_old').is_file():continue
         record={'path':str(path.resolve()),'folder':path.name,'world_name':path.name,'game_version':'','error':None}
         try:record.update(level_info(path/'level.dat'))

@@ -189,20 +189,28 @@ def install(app,store,auth,participant,room_role):
                 if c.execute("SELECT 1 FROM rooms WHERE id=? AND epoch=? AND expires<=?",(room,r['epoch'],now)).fetchone():
                     tl.finish(c,room,r['epoch'],now,True)
             stats={}
-            for v in c.execute("SELECT * FROM visits WHERE room=?",(room,)).fetchall():
-                info=stats.setdefault(v['actor'],dict(seconds=0,host=0,count=0))
+            visits=c.execute("SELECT * FROM visits WHERE room=? ORDER BY epoch DESC",(room,)).fetchall()
+            last_epoch=visits[0]["epoch"] if visits else None
+            for v in visits:
+                info=stats.setdefault(v['actor'],dict(seconds=0,host=0,count=0,player=0,plays=0,
+                                                       last_role=v['kind'],last_epoch=v['epoch'],online=False))
+                if v['epoch']==last_epoch==r['epoch'] and r['state']=='ready' and r['expires']>now:
+                    info['online']=v['ended'] is None and (v['kind']=='host' or now-v['last_seen']<=60)
                 duration=v['seconds']+max(0,(v['ended'] or v['last_seen'])-v['started'])
                 info['seconds']+=duration
                 if v['kind']=='host':
                     info['host']+=duration
                     info['count']+=1
+                else:
+                    info['player']+=duration
+                    info['plays']+=1
             items=[dict(row) for row in c.execute("""SELECT e.*,p.avatar,p.nickname,a.role AS actor_role FROM room_events e LEFT JOIN accounts a ON a.name=e.actor LEFT JOIN personal_profiles p ON p.actor=e.actor WHERE e.room=?
                 ORDER BY e.stamp DESC,e.id LIMIT 50 OFFSET ?""",(room,max(0,offset))).fetchall()]
             for item in items:
                 item['avatar']=avatar_for_role(item.pop('actor_role'),item['avatar'])
                 item['detail']=json.loads(item['detail'])
             created=c.execute("SELECT MIN(stamp) FROM room_events WHERE room=? AND kind='publish'",(room,)).fetchone()[0]
-            return dict(items=items,stats=stats,created=created,uptime=sum(v['host'] for v in stats.values()))
+            return dict(items=items,stats=stats,epoch=last_epoch,created=created,uptime=sum(v['host'] for v in stats.values()))
 
     @app.get(base+'/cover')
     def image(room:str,user=Depends(auth)):
@@ -217,9 +225,9 @@ def install(app,store,auth,participant,room_role):
             member(c,room,user)
             can=can_save(c,room,user)
             row=c.execute("SELECT head,host,expires FROM rooms WHERE id=?",(room,)).fetchone()
-            last=c.execute("SELECT MAX(last_seen) FROM visits WHERE room=? AND kind='host'",(room,)).fetchone()[0]
+            last=c.execute("SELECT actor,last_seen FROM visits WHERE room=? AND kind='host' ORDER BY epoch DESC LIMIT 1",(room,)).fetchone()
             return dict(items=tl.summary(store,c,room,can),policy=tl.policy(c,room),manage=can,
-                        head=row['head'],last_host=row['host'],last_seen=last)
+                        head=row['head'],last_host=last['actor'] if last else None,last_seen=last['last_seen'] if last else None)
 
     @app.put(base+'/retention')
     def retention(room:str,body:Policy,user=Depends(auth)):

@@ -98,6 +98,8 @@ class Desktop:
         self.data.setdefault("url", DEFAULT_URL)
         self.data.setdefault("transfer_workers", 32)
         self.data.setdefault("memory", 4096)
+        from .worlds import migrate_publications
+        migrate_publications(self.data)
         self._migrate_instance_icons()
         self._scan()
         self._save()
@@ -232,6 +234,7 @@ class Desktop:
                                   for room,binding in self.data.get("room_bindings",{}).items()},
                         bound_identity={room: binding.get("save_uuid") or binding.get("uuid")
                                         for room,binding in self.data.get("room_bindings",{}).items()},
+                        legacy_pending=[room for room,b in self.data.get("legacy_recovery",{}).items() if (Path(b["world"])/".aetherloom/pending-session.json").is_file()],
                         pending_rooms=[room for room,b in self.data.get("room_bindings",{}).items() if b.get("world") and (Path(b["world"])/".aetherloom/pending-session.json").is_file()],
                         busy=bool(self.job or self.process), task=self._task(), network=self._network(), logs=self.logs,
                         settings={k:self.data.get(k,"") for k in (*OPTIONS,"url","theme","language","accent","background_opacity","transfer_workers","log_level","host_presets")},
@@ -851,11 +854,12 @@ class Desktop:
             profile_bindings.setdefault(previous_key, {})[room_id] = latest
         old = per_instance.get(room_id, latest)
         world = Path(binding["run"]) / "saves" / ("Aetherloom-" + room_id)
-        if old.get("run") == binding["run"] and old.get("world"):
-            world = Path(old["world"])
-        elif old.get("root")==binding["root"] and old.get("version")==binding["version"] and old.get("world") and (Path(old["world"])/".aetherloom/pending-session.json").is_file():
-            raise ValueError("旧绑定有待恢复的进度。请先回旧实例归档或恢复")
-        if old.get("world")==str(world) and (old.get("uuid") or old.get("save_uuid")):
+        if old.get("world") and Path(old["world"])!=world and (Path(old["world"])/".aetherloom/pending-session.json").is_file():
+            if not old.get("run") or Path(old["run"])!=Path(binding["run"]):
+                raise ValueError("旧绑定有待恢复的进度。请先回旧实例恢复")
+            # Retain access for explicit inspection without ever hosting the legacy source.
+            self.data.setdefault("legacy_recovery",{})[room_id]=old
+        if old.get("run")==binding["run"] and (old.get("uuid") or old.get("save_uuid")):
             binding["save_uuid"] = old.get("save_uuid") or old["uuid"]
             binding["name"] = old.get("name", binding["name"])
         binding["world"] = str(world)
@@ -895,6 +899,10 @@ class Desktop:
         api = self._authenticated()
         room = self._room(body.get("room") or self.data.get("selected_room"))
         bound = self.data.get("room_bindings",{}).get(room["id"])
+        if body.get("inspection") and not body.get("preview"):
+            legacy=self.data.get("legacy_recovery",{}).get(room["id"])
+            if legacy and bound and not (Path(bound["world"])/".aetherloom/pending-session.json").exists():
+                bound=legacy
         if not body.get("inspection"):
             with self.lock:
                 self._idle()
@@ -1032,7 +1040,8 @@ class Desktop:
                 return []
             run = self._run_directory(root, version)
             excluded = [b["world"] for b in self.data.get("room_bindings", {}).values() if b.get("world")]
-        worlds = discover(run, excluded)
+            published = dict(self.data.get("published_sources",{}))
+        worlds = discover(run, excluded, published)
         for world in worlds:
             path = Path(world["path"]) / "icon.png"
             try:
@@ -1072,7 +1081,7 @@ class Desktop:
         if world.parent != saves or not (world/"level.dat").is_file():
             raise ValueError("请选择该实例下的有效世界")
         from .worlds import managed_world
-        if managed_world(world,[b["world"] for b in self.data.get("room_bindings",{}).values() if b.get("world")]):
+        if managed_world(world,[b["world"] for b in self.data.get("room_bindings",{}).values() if b.get("world")],self.data.get("published_sources")):
             raise ValueError("共享世界的本地副本须通过房间操作")
         return world
 
@@ -1097,9 +1106,10 @@ class Desktop:
             base = "/api/rooms/"+room
             guard = LeaseGuard(api,room,api(base+"/claim",{}))
             try:
-                repair(world,java,binding["uuid"],name_data=name_data,publishing=True)
+                def prepare(copy):
+                    repair(copy,java,binding["uuid"],name_data=name_data,publishing=True)
                 CloudWorld(api,self.directory/"cache",workers=binding["transfer_workers"],
-                           on_progress=lambda p:self._notify("progress",p)).upload(room,world,guard.lease,None)
+                           on_progress=lambda p:self._notify("progress",p)).upload(room,world,guard.lease,None,prepare=prepare)
             except Exception:
                 try:
                     api(base+"/cancel",guard.lease)
@@ -1110,7 +1120,10 @@ class Desktop:
                 guard.close()
             return room
         def done(room):
-            self.data.setdefault("room_bindings",{})[room] = dict(binding,world=str(world))
+            target=Path(binding["run"])/"saves"/("Aetherloom-"+room)
+            bound=dict(binding,world=str(target))
+            self.data.setdefault("room_bindings",{})[room]=bound
+            self.data.setdefault("instance_bindings",{}).setdefault(self._profile_key(),{})[room]=bound
             self.data["selected_room"] = room
             self.data.setdefault("instance_rooms", {})[self._profile_key()] = room
             self.room_restore_pending = False
@@ -1124,7 +1137,7 @@ class Desktop:
         binding = self.data.get("room_bindings",{}).get(room["id"])
         if not binding:
             raise ValueError("请先绑定共享房间")
-        target = Path(binding["world"])
+        target = Path(binding["run"])/"saves"/("Aetherloom-"+room["id"])
         if target.exists():
             raise ValueError("目标世界已存在。请使用在线启动的存档核验流程")
         api("/api/rooms/"+room["id"]+"/join",{})

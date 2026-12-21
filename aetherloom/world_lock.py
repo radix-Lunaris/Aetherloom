@@ -5,10 +5,15 @@ from contextlib import contextmanager
 
 
 @contextmanager
-def closed_world(world,require_level=True):
+def closed_world(world,require_level=True,*,read_only=False):
     world=Path(world).resolve()
     if require_level and not (world/'level.dat').is_file():raise ValueError('所选目录不是Minecraft世界：缺少level.dat')
-    lock=(world/'session.lock').open('a+b')
+    path=world/'session.lock'
+    if read_only and not path.exists():
+        # Imported saves often have no lock. Never add a file to the source.
+        yield world
+        return
+    lock=path.open('r+b' if read_only else 'a+b')
     acquired=False
     try:
         lock.seek(0)

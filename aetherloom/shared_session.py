@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 from .bridge_control import BridgeControl
-from .cloud import API,APIError,CloudWorld,LeaseGuard, lease_headers
+from .cloud import API,APIError,CloudWorld,LeaseGuard, lease_headers, retry_transfer
 from .parallel import DEFAULT_TRANSFER_WORKERS
 from .diagnostics import event
 from .launcher import launch,offline_uuid,game_uuid
@@ -18,20 +18,6 @@ from .runtime import hidden_process
 from .environment import describe,validate
 from .game_control import select_backend,agent_config,check_agent_package,validate_host_settings
 from .vanilla_control import CALAMUS_VANILLA_RELEASES,FABRIC_114_RELEASES,name_data_identity
-
-
-def archive_failed_world(world):
-    with closed_world(world):
-        pass
-    if world.is_symlink() or world.resolve()!=world:
-        raise ValueError("无法归档链接存档")
-    backup_root=world.parent.parent/".aetherloom"/"recovery-backups"
-    if backup_root.resolve()!=backup_root:
-        raise ValueError("恢复备份目录不可使用链接")
-    backup_root.mkdir(parents=True,exist_ok=True)
-    target=backup_root/(world.name+"-"+uuid.uuid4().hex[:12])
-    world.rename(target)
-    return target
 
 
 def assets():
@@ -355,9 +341,19 @@ class SharedSession:
             if self.binding.get("join_only"):
                 raise ValueError("原 Host 已离开，请重新点击在线启动")
             presets=self.binding.get("host_presets",{})
-            b=self.binding;world=Path(b['world']).resolve()
+            b=self.binding
+            run=Path(b['run']).resolve()
+            world=run/'saves'/('Aetherloom-'+self.room)
+            if world.resolve()!=world or world.parent!=run/'saves' or Path(b['world']).resolve()!=world:
+                raise ValueError('共享世界必须使用专属托管目录，请重新绑定')
+            marker=world/'.aetherloom/cloud-world.json'
+            if marker.is_file():
+                if json.loads(marker.read_text(encoding='utf8')).get('room')!=self.room:
+                    raise ValueError('目标目录属于其他房间，禁止覆盖')
+            elif (world/'level.dat').exists():
+                raise ValueError('目标目录已有未标记世界，禁止覆盖')
             if (world/'.aetherloom/pending-session.json').exists() and not b.get("restart_from_head"):
-                raise ValueError('此设备保留未处理的Host会话，请先提交恢复候选或另选绑定目录，禁止覆盖旧进度')
+                raise ValueError('此设备保留未处理的Host会话，请先检查恢复候选或确认使用云端版本')
             bridge_jar=assets()/'aetherloom-bridge-0.1.1.jar'
             if self.backend=='bridge' and not bridge_jar.is_file():raise ValueError('交付包缺少Forge游戏Bridge，禁止把空房间标记为就绪')
             if world.parent!=(Path(b['run']).resolve()/'saves'):
@@ -381,11 +377,10 @@ class SharedSession:
                 host_limits=validate_host_settings(presets)
                 if self.game_auth and presets.get('official_auth'):
                     raise ValueError('房间要求正版验证，当前离线身份无法托管')
-                if pending.is_file() and b.get("restart_from_head"):
-                    archive=await asyncio.to_thread(archive_failed_world,world)
-                    self.notify('status','已归档上次未完成的本地存档：'+str(archive))
                 self.notify('status','正在校验并同步云端权威存档')
-                head=await asyncio.to_thread(self.cloud.download,self.room,world)
+                head=await asyncio.to_thread(self.cloud.download,self.room,world,expected=lease['head'])
+                if b.get("restart_from_head"):
+                    pending.unlink(missing_ok=True)
                 if self.stop:raise ValueError('已取消在线启动')
                 if head!=lease['head']:raise ValueError('云端版本与租约基准不一致')
                 identity=self.save_uuid()
@@ -464,7 +459,7 @@ class SharedSession:
                 if host_task:
                     host_task.cancel()
                 await self.network.close()
-                await asyncio.to_thread(self.api,base+'/uploading',credentials,headers=headers)
+                await asyncio.to_thread(retry_transfer,self.api,base+'/uploading',credentials,headers=headers)
                 self.state('uploading',message='等待文件锁释放并增量上传最终存档')
                 self.notify('status','游戏已保存，正在等待存档关闭并上传')
                 if self.process and not self.bridge.unopened.is_set():
@@ -547,7 +542,25 @@ class OfflineInspection(SharedSession):
         source=Path(self.binding['world']).resolve()
         pending=source/'.aetherloom/pending-session.json'
         identity=self.save_uuid()
-        world=source.parent/('Aetherloom-Recovery-'+uuid.uuid4().hex)
+        import tempfile
+        world=Path(tempfile.mkdtemp(prefix='Aetherloom-Recovery-',dir=source.parent))
+        try:
+            await self._inspect(source,world,pending,identity,environment)
+        finally:
+            # Only remove our private scratch world after the game has closed.
+            if self.process and self.process.poll() is None and self.bridge and self.bridge.saved.is_set():
+                try:
+                    await asyncio.to_thread(self.process.wait,15)
+                except subprocess.TimeoutExpired:
+                    self.notify("status","游戏仍在使用检查目录，已保留检查副本")
+            if world.exists() and (not self.process or self.process.poll() is not None):
+                from .sync import assert_no_reparse_points
+                if world.resolve()!=world or world.parent!=source.parent:
+                    raise ValueError("检查副本目录异常，已保留")
+                assert_no_reparse_points(world)
+                await asyncio.to_thread(shutil.rmtree,world)
+
+    async def _inspect(self,source,world,pending,identity,environment):
         preview=self.binding.get('preview')
         if preview:
             await asyncio.to_thread(self.cloud.download,self.room,world,preview)
@@ -560,7 +573,7 @@ class OfflineInspection(SharedSession):
             def copy():
                 with closed_world(source):
                     if any(p.is_symlink() for p in source.rglob('*')):raise ValueError('恢复存档包含符号链接，拒绝复制')
-                    shutil.copytree(source,world,ignore=shutil.ignore_patterns('session.lock','.aetherloom'))
+                    shutil.copytree(source,world,dirs_exist_ok=True,ignore=shutil.ignore_patterns('session.lock','.aetherloom'))
             await asyncio.to_thread(copy)
         if preview:await asyncio.to_thread(repair,world,self.binding['java'],identity,name_data=self.name_data)
         self.notify('status','正在打开独立离线副本，不开 LAN、不占 Host')
@@ -573,7 +586,7 @@ class OfflineInspection(SharedSession):
             deadline=time.monotonic()+self.start_timeout
             while not self.bridge.ready.is_set():
                 if self.bridge.error:raise ValueError(self.bridge.error)
-                if self.process.poll() is not None or time.monotonic()>deadline:raise ValueError('离线检查未加载，原始数据与检查副本均保留')
+                if self.process.poll() is not None or time.monotonic()>deadline:raise ValueError('离线检查未加载，原始数据已保留')
                 await asyncio.sleep(.25)
             if not preview:self.notify('status','请检查恢复世界；正常保存退出后只上传恢复候选，等待管理员审批')
             while not self.bridge.saved.is_set():
@@ -593,7 +606,7 @@ class OfflineInspection(SharedSession):
                 self.state('complete',message='已结束历史预览，未改变云端版本')
                 return
             candidate=await asyncio.to_thread(self.cloud.candidate,self.room,world,original.get('parent'))
-            original['candidate']=candidate;original['inspection']=str(world)
+            original['candidate']=candidate
             pending.write_text(json.dumps(original),encoding='utf-8')
             self.state('complete',message='恢复候选已上传，等待管理员审批')
             self.notify('status','恢复候选已上传，权威存档未改变；请Owner或实例管理员审批 · '+candidate[:12])

@@ -1238,8 +1238,9 @@ class Window(ctk.CTk):
             guard=LeaseGuard(api,room,lease)
             try:
                 from .shared_session import repair
-                repair(world,binding['java'],game_uuid(binding['name'],binding.get('uuid')),name_data=name_data,publishing=True)
-                version=CloudWorld(api,self.settings.path.parent/'cache',on_progress=progress,workers=binding["transfer_workers"]).upload(room,world,guard.lease,None)
+                def prepare(copy):
+                    repair(copy,binding['java'],game_uuid(binding['name'],binding.get('uuid')),name_data=name_data,publishing=True)
+                version=CloudWorld(api,self.settings.path.parent/'cache',on_progress=progress,workers=binding["transfer_workers"]).upload(room,world,guard.lease,None,prepare=prepare)
                 return room,version
             except Exception:
                 # Creation failed before any managed game launch; safe to release.
@@ -1248,6 +1249,7 @@ class Window(ctk.CTk):
                 raise
             finally:guard.close()
         def done(result):
+            binding['world']=str(Path(binding['run'])/'saves'/('Aetherloom-'+result[0]))
             self.bindings[result[0]]=binding;self.save();self.note('共同存档发布成功');self.rooms()
         def failed(error):self.finish_transfer(False,error);self.note(error,True)
         self.task(publish,done,failed)
@@ -1275,9 +1277,6 @@ class Window(ctk.CTk):
         except (ValueError,OSError,KeyError) as e:self.note(str(e),True);return
         if binding is None and not messagebox.askyesno('绑定共享房间',f"将当前本地版本 {b['version']} 绑定到房间 {room.get('name') or room['id']}？\n请确保游戏版本与房间环境一致。\n作为Host时会将云端存档校验下载到专用世界目录。",parent=self):return
         target=Path(b['run'])/'saves'/('Aetherloom-'+room['id'])
-        if (target/'.aetherloom/pending-session.json').exists():
-            import uuid
-            target=target.with_name(target.name+'-'+uuid.uuid4().hex[:8])
         b['world']=str(target)
         if b.get('game_account') and b.get('control_backend') != 'bridge' and not name_data_identity(b,environment['minecraft']):
             previous = self.bindings.get(room['id'], {})
@@ -1486,11 +1485,13 @@ class Window(ctk.CTk):
             recovery=messagebox.askyesno('上一位Host异常离线','上一会话没有完成最终上传。\n是否明确使用最近已确认的云端版本接管？\n旧Host未上传的进度需要随后通过恢复审批处理。',parent=self)
             if not recovery:return
         from .shared_session import SharedSession
-        pending=Path(self.bindings[room['id']]['world'])/'.aetherloom/pending-session.json'
+        binding=self.bindings[room['id']]
+        binding['world']=str(Path(binding['run'])/'saves'/('Aetherloom-'+room['id']))
+        pending=Path(binding['world'])/'.aetherloom/pending-session.json'
         retry=False
         if (not room.get('host') or room['expires']<=time.time()) and pending.is_file():
-            retry=messagebox.askyesno('保留本地副本并重试',
-                '上次的本地世界尚未上传。是否先归档该副本，然后从当前云端版本重新接管？选“否”可返回房间使用恢复检查。',parent=self)
+            retry=messagebox.askyesno('确认覆盖托管副本',
+                '上次的本地世界尚未上传。从云端重新接管将覆盖本机未上传进度，无法撤销。确定继续？选“否”可返回房间使用恢复检查。',parent=self)
             if not retry:return
         self.start_session(SharedSession,room,recovery,restart_from_head=retry)
 

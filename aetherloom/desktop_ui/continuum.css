@@ -78,3 +78,9 @@
 .cx-gate input[role=switch]:before{content:"";display:block;width:21px;height:21px;border-radius:50%;background:white;box-shadow:0 1px 4px #0003;transition:transform .22s cubic-bezier(.2,.7,.2,1)}
 .cx-gate input[role=switch]:checked{background:var(--accent)}
 .cx-gate input[role=switch]:checked:before{transform:translateX(21px)}
+
+.cx-line:has(.cx-playtime)>b { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:120px; overflow-wrap:anywhere; }
+.cx-line .cx-role { border-radius:999px; padding:4px 10px; background:color-mix(in srgb,currentColor 10%,transparent); font-size:12px; }
+.cx-line .cx-host { color:var(--accent); }
+.cx-line .cx-player { color:var(--mint,var(--text)); }
+.cx-playtime { display:grid; gap:4px; min-width:170px; font-variant-numeric:tabular-nums; color:var(--muted); }
