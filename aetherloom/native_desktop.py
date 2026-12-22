@@ -703,8 +703,11 @@ class Window(ctk.CTk):
             "累计流量　　↑ "+flow("up")+"\n　　　　　　↓ "+flow("down"),"",
         ]
         for peer in peers:
-            lines.append(peer["name"]+"　"+" / ".join(peer["paths"])+"　"+str(peer.get("direct_endpoint",""))+
-                         "　"+str(peer.get("direct_rtt_ms",peer.get("relay_rtt_ms","—")))+" ms")
+            paths=[]
+            for path in peer["paths"]:
+                ms=peer.get(path+"_rtt_ms")
+                paths.append(path+(f" · {ms:.1f} ms" if type(ms) in (int,float) else ""))
+            lines.append(peer["name"]+"　"+" / ".join(paths)+"　"+str(peer.get("direct_endpoint","")))
         self.write(self.network_box,"\n".join(lines))
         textbox=self.network_box._textbox
         textbox.tag_configure("direct",foreground="#48ba80")

@@ -315,6 +315,7 @@ window.Loom=(()=>{
    }
   },"cx-picker");b.prepend(face,n("b",r.name));slot.replaceChildren(b)
  }
+ function latencyText(ms){return Number.isFinite(ms)?ms.toFixed(1)+" ms":"—"}
  function quality(net){
   const peers=net.peers,summary=n("section",null,"cx-quality"),active=peers.flatMap(p=>p.paths);
   const measures=peers.flatMap(p=>p.paths.map(path=>p[path+"_rtt_ms"])).filter(Number.isFinite);
@@ -322,9 +323,9 @@ window.Loom=(()=>{
   const grade=!live?"暂无数据":worst<=50?"优秀|Excellent|優秀":worst<=100?"良好|Good|良好":worst<=180?"一般|Fair|普通":"较差|Poor|不良";
   const label=active.length?tr(grade):net.nat.measuring?tr("检测中|Measuring|測定中"):tr("未连接");
   summary.dataset.grade=!live?"off":worst>180?"poor":worst>100?"fair":"ok";
-  summary.append(n("small","LINK  /  LIVE"),n("strong",label),n("span",live?worst+" ms":"—"),
+  summary.append(n("small","LINK  /  LIVE"),n("strong",label),n("span",latencyText(worst)),
    n("small","P2P · "+active.filter(p=>p==="direct").length+"     "+tr("中继")+" · "+active.filter(p=>p==="relay").length),
-   n("small",tr("当前路径最高实测延迟，含中继本地段|Highest measured path latency, including the relay leg|現在の経路の最大実測遅延（中継区間を含む）")));
+   n("small",tr("按当前活动路径中最高的实测往返延迟评级|Rated by the highest measured RTT across active paths|使用中の経路の最大実測往復遅延で評価")));
   return summary
  }
  const hints={
@@ -475,5 +476,5 @@ window.Loom=(()=>{
   api("panel/version-gate").then(paint).catch(e=>info.textContent=e.message);
 
  }
- return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
+ return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,latencyText,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
 })();

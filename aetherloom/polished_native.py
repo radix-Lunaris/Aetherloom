@@ -778,8 +778,8 @@ class PolishedWindow(Window):
         def account(direction):
             return human_bytes(metrics.get("bytes_"+direction))+"（中继 "+human_bytes(counts.get("relay",{}).get(direction))+" / 对端 "+human_bytes(counts.get("direct",{}).get(direction))+"）"
         room=next((r for r in self.controller.rooms if r["id"]==(phase.get("room") or self.controller.data.get("selected_room"))),None)
-        def latency(key):
-            values=[str(round(peer[key]))+" ms" for peer in net["peers"] if peer.get(key) is not None]
+        def latency(key,peers=net["peers"]):
+            values=[f"{peer[key]:.1f} ms" for peer in peers if type(peer.get(key)) in (int,float)]
             return " / ".join(values) or "—"
         rows=[
             ("状态",names.get(phase.get("phase"),"未启动"),("#258358","#79d6a4")),
@@ -819,7 +819,7 @@ class PolishedWindow(Window):
                 color=("#258358","#79d6a4") if connected else ("#a56a22","#f2c37b")
                 label=("P2P 直连" if connected else "中继")+"  ["+peer["name"]+"]"
                 ctk.CTkLabel(card,text=label,font=ctk.CTkFont(size=15,weight="bold"),text_color=color,anchor="w").pack(fill="x",padx=18,pady=(12,4))
-                text=" · ".join(str(v) for v in (peer.get("direct_endpoint"),latency("direct_rtt_ms" if connected else "relay_rtt_ms"),peer.get("stage")) if v)
+                text=" · ".join(str(v) for v in (peer.get("direct_endpoint"),latency("direct_rtt_ms" if connected else "relay_rtt_ms",[peer]),peer.get("stage")) if v)
                 ctk.CTkLabel(card,text=text,text_color=MUTED,anchor="w",wraplength=690).pack(fill="x",padx=18,pady=(0,12))
 
     def skin(self):

@@ -1867,6 +1867,7 @@ class Window(ctk.CTk):
         titles={'peer':'对端','channel':'通道','mode':'策略','active_path':'当前路径','relay_ready':'中继就绪','direct_ready':'直连验证','switch_phase':'迁移阶段','last_reason':'原因','relay_rtt_ms':'中继 RTT / ms','direct_rtt_ms':'直连 RTT / ms','direct_endpoint':'直连端点','attempt':'打洞轮次','stage':'打洞进度'}
         phases={'relay':'中继','direct':'P2P直连','probing':'探测直连','verifying':'验证直连','reconnecting':'重连中','ended':'已结束','closing':'正在关闭','relay_first':'中继优先','fallback':'回退中继'}
         def shown(k,value):
+            if k.endswith('_rtt_ms') and type(value) in (float,int):return f'{value:.1f}'
             if type(value)==bool:return '就绪' if value else '未就绪'
             return phases.get(value,value) if isinstance(value,str) and k in ('active_path','switch_phase','last_reason') else value
         self.network_rows[key].configure(text='流 '+str(key)[:12]+'\n'+'  ·  '.join(titles[k]+'：'+str(shown(k,v)) for k,v in display.items()))

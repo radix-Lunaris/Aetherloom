@@ -277,7 +277,7 @@ function drawNetwork(){
   .filter(([path])=>active.has(path)).map(([path,label])=>node("span",label,"chip "+path));
  const latency=(key)=>{
   const values=peers.map(peer=>peer[key]).filter(Number.isFinite);
-  return values.length?values.map(ms=>Math.round(ms)+" ms").join(" / "):"—";
+  return values.length?values.map(Loom.latencyText).join(" / "):"—";
  };
  const room=state.rooms.find(item=>item.id===(phase.room||state.room));
  const trade=(direction)=>bytes(metrics["bytes_"+direction])+t("（中继 ")+bytes(counts.relay?.[direction])+t(" / 直连 ")+bytes(counts.direct?.[direction])+"）";
@@ -306,12 +306,12 @@ function drawNetwork(){
   const row=node("div",null,"row");row.append(node("strong",peer.name));
   for(const path of peer.paths){
    const rtt=peer[path+"_rtt_ms"];
-   row.append(node("span",(path==="relay"?t("中继"):t("P2P 直连"))+(rtt==null?"":" · "+Math.round(rtt)+" ms"),"chip "+path));
+   row.append(node("span",(path==="relay"?t("中继"):t("P2P 直连"))+(Number.isFinite(rtt)?" · "+Loom.latencyText(rtt):""),"chip "+path));
   }
   if(peer.direct_endpoint||peer.stage)row.append(node("span",[peer.direct_endpoint,peer.stage].filter(Boolean).join(" · "),"room-meta"));
   connections.append(row);
  }
- target.replaceChildren(Loom.quality(net),summary,connections);
+ target.replaceChildren(Loom.quality({...net,peers,nat}),summary,connections);
 }
 function openLogin(){
  const form=el("login-form");form.elements.url.value=state.settings.url;el("login-error").hidden=true;el("login").showModal();form.elements.username.focus();
