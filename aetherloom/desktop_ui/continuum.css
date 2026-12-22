@@ -11,7 +11,7 @@
 .cx-dialog{background:var(--cx-pane);color:var(--text);border:1px solid var(--line-strong);border-radius:24px;padding:0;width:min(720px,94vw);max-height:88dvh;overflow:auto;box-shadow:0 25px 100px #03091c42;backdrop-filter:blur(26px);margin:auto}
 .cx-dialog::backdrop{background:#04081c66;backdrop-filter:blur(6px)}
 .cx-dialog>header{position:relative;padding:24px 66px 18px 26px;border-bottom:1px solid var(--line);background:linear-gradient(110deg,var(--cx-tint),transparent)}
-.cx-dialog>header small,.cx-quality>small:first-child{letter-spacing:.16em;font:600 11px Consolas,monospace;color:var(--accent)}
+.cx-dialog>header small,.cx-health-dial+div small{letter-spacing:.16em;font:600 11px Consolas,monospace;color:var(--accent)}
 .cx-dialog>header h2{font-size:22px;margin:7px 0 0}
 .cx-dialog .cx-x{position:absolute;right:22px;top:22px;border-radius:50%;font-size:22px;width:36px;padding:0;min-height:36px}
 .cx-body{padding:23px 26px 26px;gap:20px}
@@ -39,12 +39,36 @@
 .cx-field input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .cx-retain[open]>*+*,#cx-more details[open]>.cx-field{margin-top:14px}
 .cx-quality,.cx-gate,#cx-more{margin:16px 0}
-.cx-quality{background:linear-gradient(110deg,var(--cx-tint),transparent);padding:18px 22px}
-.cx-quality strong{font-size:21px;color:var(--accent)}
-.cx-quality[data-grade=ok] strong{color:var(--mint,#23ad8b)}
-.cx-quality[data-grade=fair] strong{color:var(--warning,#c39437)}
-.cx-quality[data-grade=poor] strong{color:var(--danger,#d54b65)}
-.cx-quality small:last-child{margin-left:auto}
+.cx-quality{--quality:var(--muted);display:block;background:linear-gradient(110deg,var(--cx-tint),transparent);padding:18px 22px;font-variant-numeric:tabular-nums}
+.cx-quality[data-grade=excellent],.cx-peer-score[data-grade=excellent]{--quality:var(--mint)}
+.cx-quality[data-grade=good],.cx-peer-score[data-grade=good]{--quality:var(--text-soft)}
+.cx-quality[data-grade=fair],.cx-peer-score[data-grade=fair]{--quality:var(--warning)}
+.cx-quality[data-grade=poor],.cx-peer-score[data-grade=poor]{--quality:var(--danger)}
+.cx-health-head{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
+.cx-health-head strong{display:block;font-size:20px;color:var(--quality);line-height:1.25}
+.cx-health-head small{display:block;font-size:12px}
+.cx-health-dial{position:relative;display:grid;place-items:center;width:56px;height:56px;font-size:19px;letter-spacing:-.03em;color:var(--quality)}
+.cx-health-dial::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--quality) var(--score),var(--line) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))}
+.cx-health-meta{margin-left:auto;text-align:right;font-size:13px;line-height:1.75}
+.cx-health-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.45fr);gap:12px 0;border-top:1px solid var(--line);padding-top:14px;margin-top:15px}
+.cx-health-stats>div{min-width:0}
+.cx-health-stats>div+div{border-left:1px solid var(--line);padding-left:clamp(10px,1.6vw,24px)}
+.cx-health-stats small{font-size:12px}
+.cx-health-stats b{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:17px;line-height:1.5;overflow-wrap:anywhere}
+.cx-health-stats b span{font-weight:500;font-size:12px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--muted)}
+.cx-health-stats .cx-high-delay b{color:var(--danger)}
+.network-peer-list .row>span.cx-peer-score:not(.chip){display:inline-flex;align-items:center;gap:6px;font-size:13px;font-variant-numeric:tabular-nums;font-weight:600;color:var(--quality)}
+.cx-peer-score::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--quality)}
+@media(max-width:950px){
+ .cx-health-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .cx-health-stats>div:nth-child(4){padding-left:0;border:0}
+ .cx-health-stats>div:last-child{grid-column:span 2}
+}
+@media(max-width:580px){
+ .cx-health-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cx-health-stats>div:nth-child(n){padding:0;border:0}
+ .cx-health-meta{text-align:left;width:100%}
+}
 #cx-role{margin-left:auto}
 .cx-picker{border-radius:22px;padding:4px 12px 4px 5px}
 .cx-picker img{width:29px;height:29px;border-radius:50%}

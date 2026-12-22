@@ -150,6 +150,11 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((a.active, b.active), (path, path))
 
         await asyncio.gather(*(transfer(i, *link) for i, link in enumerate(links)))
+        from aetherloom.link_health import measure_peers
+        readings = measure_peers(host.streams.values(), time.monotonic())
+        self.assertEqual(len(readings), 6)
+        for item in readings.values():
+            self.assertIsNotNone(item["latency"])
 
     async def test_relay_first_upgrade_blackhole_replay_same_sockets(self):
         app, backend, a, b, pa, pb, ca, cb = await self.pair()

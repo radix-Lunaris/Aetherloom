@@ -124,6 +124,8 @@ class NetworkTests(unittest.TestCase):
             metrics=[s for s in states if s.get('channel')=='metrics']
             self.assertTrue(any(s['bytes_up']>=len(payload) and s['bytes_down']>=len(payload) for s in metrics))
             self.assertTrue(any(s['local_links']>=1 for s in metrics))
+            observed = [peer for state in metrics for peer in state['peer_health'].values()]
+            self.assertTrue(any(peer['samples'] and peer['latency'] is not None for peer in observed))
         finally:
             if writer:writer.close()
             await guest.close();await host.close()

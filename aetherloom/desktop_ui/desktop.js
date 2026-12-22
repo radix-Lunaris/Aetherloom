@@ -305,6 +305,12 @@ function drawNetwork(){
  if(!peers.length)connections.append(node("p",t("暂无活动连接"),"room-meta"));
  for(const peer of peers){
   const row=node("div",null,"row");row.append(node("strong",peer.name));
+  if(Number.isFinite(peer.health?.score)){
+   const badge=node("span",peer.health.score+" / 100","cx-peer-score");
+   badge.dataset.grade=Loom.linkGrade(peer.health.score);
+   badge.title=Loom.tr("连接健康分|Connection health|接続スコア");
+   row.append(badge);
+  }
   for(const path of peer.paths){
    const rtt=peer[path+"_rtt_ms"];
    row.append(node("span",(path==="relay"?t("中继"):t("P2P 直连"))+(Number.isFinite(rtt)?" · "+Loom.latencyText(rtt):""),"chip "+path));

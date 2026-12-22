@@ -183,24 +183,37 @@ class Desktop:
 
     def _network(self):
         from .network_status import human_bytes
+        from .link_health import overview
         peers = {}
-        streams = [state for state in self.streams.values() if isinstance(state, dict)]
-        data_peers = {state.get("peer") for state in streams
-                      if state.get("channel") == "data" and isinstance(state.get("peer"), str) and state.get("peer")}
-        for state in streams:
+        metrics = dict(self.metrics) if isinstance(self.metrics, dict) else {}
+        health = metrics.pop("peer_health", {})
+        stages = {}
+        for sid, state in self.streams.items():
+            if not isinstance(state, dict):
+                continue
             peer_id = state.get("peer")
-            if not isinstance(peer_id, str) or peer_id not in data_peers:
+            if not isinstance(peer_id, str) or not peer_id:
+                continue
+            if state.get("channel") != "data":
+                if state.get("stage"):
+                    stages[peer_id] = state["stage"]
                 continue
             peer = peers.setdefault(peer_id, {"name": peer_id, "paths": [], "target": False, "direct": False})
+            reading = health.get(peer_id)
+            if reading and sid in reading["sessions"]:
+                peer["health"] = reading
             peer["target"] |= state.get("mode", "AUTO") != "RELAY"
             peer["direct"] |= bool(state.get("direct_ready"))
             path = state.get("active_path")
             if path in ("relay", "direct") and state.get(path + "_ready") and path not in peer["paths"]:
                 peer["paths"].append(path)
             for key in ("direct_endpoint", "direct_rtt_ms", "relay_rtt_ms", "stage"):
-                if state.get(key) not in (None, ""):
+                # A standby estimate on another socket must not mask its active RTT.
+                if state.get(key) not in (None, "") and (key not in peer or key.startswith(str(path) + "_")):
                     peer[key] = state[key]
-        metrics = dict(self.metrics) if isinstance(self.metrics, dict) else {}
+        for name, stage in stages.items():
+            if name in peers:
+                peers[name].setdefault("stage", stage)
         formatted = {}
         for key in ("speed_up","speed_down","bytes_up","bytes_down"):
             try:formatted[key] = human_bytes(metrics.get(key))
@@ -208,7 +221,7 @@ class Desktop:
         metrics["formatted"] = formatted
         peer_rows = list(peers.values())
         phase = self.phase if isinstance(self.phase, dict) else {}
-        return dict(peers=peer_rows, direct=sum(p["target"] and p["direct"] for p in peer_rows),
+        return dict(peers=peer_rows, health=overview(peer_rows), direct=sum(p["target"] and p["direct"] for p in peer_rows),
                     targets=sum(p["target"] for p in peer_rows), metrics=metrics,
                     nat=self.nat if isinstance(self.nat, dict) else {}, phase=phase,
                     presence=self.presence_count if self.presence_room == (phase.get("room") or self.data.get("selected_room")) else None)
@@ -298,6 +311,7 @@ class Desktop:
                         self.task_until = time.monotonic() + TASK_NOTICE_SECONDS
                     self.session = None
                     self.streams.clear()
+                    self.metrics.pop("peer_health", None)
                     self.metrics.update(speed_up=0, speed_down=0)
         threading.Thread(target=worker, daemon=True).start()
 

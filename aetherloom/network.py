@@ -6,6 +6,7 @@ import socket
 import threading
 import weakref
 from urllib.parse import urlsplit, urlunsplit
+from .link_health import ProbeWindow, measure_peers
 from .vendor.craftlink.auto_stream import AutoManager, AutoStream, Config, TcpPath, Kind
 
 
@@ -19,6 +20,25 @@ def verify_host_listener(port):
 
 
 class PolicyStream(AutoStream):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.probes = ProbeWindow()
+
+    def fallback(self, reason, epoch=None):
+        if self.active == "direct":
+            self.probes.interrupted = True
+        super().fallback(reason, epoch)
+
+    async def receive(self, frame, name, source=None):
+        if frame.kind != Kind.PONG:
+            return await super().receive(frame, name, source)
+        # Only the transport can validate the echoed nonce, payload and carrier.
+        health = self.health.get(name)
+        before = health["good"] if health else 0
+        await super().receive(frame, name, source)
+        if health and health["good"] > before:
+            self.probes.replied(frame.value, health["rtt_ms"])
+
     async def run(self):
         # Keep outer shutdown cancellation from interrupting the upstream
         # finally block while it joins readers and releases memory reservations.
@@ -39,6 +59,10 @@ class PolicyStream(AutoStream):
     async def send_on(self,name,frame):
         if self.metadata.get('mode')=='DIRECT' and name=='relay' and frame.kind==Kind.DATA:
             return False
+        if frame.kind == Kind.PING and not self.network_only and name == self.active:
+            pending = self.health.get(name, {}).get("pending", {}).get(frame.value)
+            if pending:
+                self.probes.sent(frame.value, name, pending[0])
         return await super().send_on(name,frame)
 
 
@@ -113,6 +137,7 @@ class Network:
             self.on_status(dict(session_id='metrics',channel='metrics',bytes_up=self.bytes_up,bytes_down=self.bytes_down,
                 speed_up=(self.bytes_up-up)/elapsed,speed_down=(self.bytes_down-down)/elapsed,
                 path_bytes={path: dict(up=counts[0],down=counts[1]) for path,counts in self.path_bytes.items()},
+                peer_health=measure_peers(self.manager.streams.values(), now),
                 local_links=sum(not s.network_only for s in self.manager.streams.values())))
             last=now;up=self.bytes_up;down=self.bytes_down
             await asyncio.sleep(1)

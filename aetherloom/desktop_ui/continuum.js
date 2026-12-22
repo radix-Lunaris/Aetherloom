@@ -316,16 +316,49 @@ window.Loom=(()=>{
   },"cx-picker");b.prepend(face,n("b",r.name));slot.replaceChildren(b)
  }
  function latencyText(ms){return Number.isFinite(ms)?ms.toFixed(1)+" ms":"—"}
+ function linkGrade(score){
+  return !Number.isFinite(score)?"off":score>=90?"excellent":score>=75?"good":score>=60?"fair":"poor";
+ }
  function quality(net){
-  const peers=net.peers,summary=n("section",null,"cx-quality"),active=peers.flatMap(p=>p.paths);
-  const measures=peers.flatMap(p=>p.paths.map(path=>p[path+"_rtt_ms"])).filter(Number.isFinite);
-  const worst=Math.max(...measures),live=active.length&&measures.length;
-  const grade=!live?"暂无数据":worst<=50?"优秀|Excellent|優秀":worst<=100?"良好|Good|良好":worst<=180?"一般|Fair|普通":"较差|Poor|不良";
-  const label=active.length?tr(grade):net.nat.measuring?tr("检测中|Measuring|測定中"):tr("未连接");
-  summary.dataset.grade=!live?"off":worst>180?"poor":worst>100?"fair":"ok";
-  summary.append(n("small","LINK  /  LIVE"),n("strong",label),n("span",latencyText(worst)),
-   n("small","P2P · "+active.filter(p=>p==="direct").length+"     "+tr("中继")+" · "+active.filter(p=>p==="relay").length),
-   n("small",tr("按当前活动路径中最高的实测往返延迟评级|Rated by the highest measured RTT across active paths|使用中の経路の最大実測往復遅延で評価")));
+  const {peers,nat}=net, health=net.health||{}, score=health.score;
+  const summary=n("section",null,"cx-quality"), active=peers.flatMap(p=>p.paths);
+  const grade=linkGrade(score);
+  summary.dataset.grade=grade;
+  const labels={excellent:"优秀|Excellent|優秀",good:"良好|Good|良好",fair:"一般|Fair|普通",poor:"较差|Poor|不良"};
+  const label=labels[grade]||(peers.length?"采样中|Sampling|計測中":nat.measuring?"检测中|Measuring|測定中":"未连接");
+  const top=n("div",null,"cx-health-head"), title=n("div"), meta=n("div",null,"cx-health-meta");
+  const dial=n("div",null,"cx-health-dial");
+  dial.style.setProperty("--score",(score??0)+"%");
+  dial.append(n("b",score??"—"));
+  title.append(n("small","LINK  /  LIVE"),n("strong",tr(label)));
+  const count=path=>active.filter(p=>p===path).length;
+  meta.append(n("span","P2P · "+count("direct")+"　"+tr("中继")+" · "+count("relay")),
+    n("small",tr("近 60 秒|Last 60 s|直近 60 秒")+"　"+(health.rated||0)+"/"+peers.length+" "+tr("个对端已评分|peers rated|接続先を評価済み")));
+  top.append(dial,title,meta);
+  top.title=tr("延迟 40% · 抖动 20% · 探测丢包 25% · 稳定性 15%|Latency 40% · Jitter 20% · Probe loss 25% · Stability 15%|遅延 40% · ジッター 20% · プローブ損失 25% · 安定性 15%")+
+   (peers.length>1?"\n"+tr("对端评分中位数 80% + 均值 20%|80% median peer score + 20% mean|接続先スコアの中央値 80% + 平均値 20%"):"");
+  summary.append(top);
+  if(!peers.length)return summary;
+  let peak=null,who="";
+  for(const peer of peers)for(const path of peer.paths){
+   const ms=peer[path+"_rtt_ms"];
+   if(Number.isFinite(ms)&&(peak===null||ms>peak)){peak=ms;who=peer.name}
+  }
+  const stats=n("div",null,"cx-health-stats");
+  const add=(text,value,tip)=>{
+   const cell=n("div");cell.title=tr(tip);
+   cell.append(n("small",tr(text)),n("b",value));stats.append(cell);
+   return cell;
+  };
+  const pct=x=>Number.isFinite(x)?x.toFixed(1)+"%":"—";
+  add("延迟中位数|Median RTT|遅延中央値",latencyText(health.latency),"各对端往返延迟中位数的中位数|Median of peer median RTTs|各接続先の遅延中央値の中央値");
+  add("抖动|Jitter|ジッター",latencyText(health.jitter),"同路径相邻 RTT 差的绝对值均值，多人取中位数|Mean absolute change in consecutive RTTs on the same path, median across peers|同一経路の連続 RTT の絶対差の平均、複数人は中央値");
+  add("探测丢包率|Probe loss|プローブ損失率",pct(health.loss),"3 秒内未收到有效回包的探测比例，多人取均值|Probes without a valid reply within 3 s, averaged across peers|3 秒以内に応答のないプローブの割合、複数人は平均");
+  add("连接稳定性|Stability|接続安定性",pct(health.stability),"可用且未发生直连回退的采样占比，多人取均值|Share of samples online without fallback, averaged across peers|接続可能でフォールバックのない標本の割合、複数人は平均");
+  const high=add("最高延迟|Highest RTT|最大遅延",latencyText(peak),"当前活动路径的最高实测往返延迟|Highest current RTT on active paths|使用中の経路の現在の最大往復遅延");
+  if(peak>180)high.className="cx-high-delay";
+  if(who){const name=n("span",who);name.title=who;high.lastChild.append(name)}
+  summary.append(stats);
   return summary
  }
  const hints={
@@ -476,5 +509,5 @@ window.Loom=(()=>{
   api("panel/version-gate").then(paint).catch(e=>info.textContent=e.message);
 
  }
- return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,latencyText,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
+ return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,linkGrade,latencyText,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
 })();
