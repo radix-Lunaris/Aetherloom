@@ -769,7 +769,7 @@ class PolishedWindow(Window):
         self.pages["rooms"]._parent_canvas.yview_moveto(position)
 
     def render_network(self,net):
-        from .network_status import human_bytes
+        from .network_status import human_bytes, NETWORK_COLORS
         phase,metrics,nat=net["phase"],net["metrics"],net["nat"]
         names={"active":"游戏中","ready":"等待玩家","preflight":"核验环境","loading":"加载世界","connecting":"连接中","syncing":"同步存档","saving":"保存世界","uploading":"上传存档","complete":"完成","failed":"失败","ended":"已结束"}
         paths={p for peer in net["peers"] for p in peer["paths"]}
@@ -785,8 +785,8 @@ class PolishedWindow(Window):
             ("状态",names.get(phase.get("phase"),"未启动"),("#258358","#79d6a4")),
             ("身份",{"Host":"主机 Host","Player":"玩家 Player"}.get(phase.get("role"),"—"),ACCENT),
             ("通路",paths_text,("#258358","#79d6a4") if paths=={"direct"} else ("#a56a22","#f2c37b")),
-            ("网络类型",nat.get("nat","未测量"),("#318b9f","#8bd8e6") if nat.get("subtype")=="cone" else MUTED),
-            ("入站可达",nat.get("inbound","未测量"),("#318b9f","#8bd8e6")),
+            ("网络类型",nat.get("nat","未测量"),NETWORK_COLORS.get(nat.get("nat_tone"), MUTED)),
+            ("入站可达",nat.get("inbound","未测量"),NETWORK_COLORS.get(nat.get("inbound_tone"), MUTED)),
             ("打洞进度","已打通 "+str(net["direct"])+"/"+str(net["targets"])+" 个对端",INK),
             ("房间",room.get("name") if room else "—",ACCENT),
             ("房间内在线",str(net["presence"])+" 人" if net.get("presence") is not None else "—",ACCENT),

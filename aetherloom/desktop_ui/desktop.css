@@ -591,6 +591,14 @@ form .check-label { min-height: 40px; display: flex; align-items: center; align-
 .network-grid dt { color: var(--muted); }
 .network-grid dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .network-grid dd .chip { display: inline-block; margin: 0 6px 5px 0; }
+.network-card .chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 7px; }
+.network-grid .net-grass { color: #426812; background: #e6f5ce; }
+.network-grid .net-sky { color: #036698; background: #dcf2ff; }
+.network-grid .net-amber { color: var(--warning); background: var(--warning-bg); }
+.network-grid .net-red { color: #b32433; background: #ffe5e6; }
+html[data-theme="dark"] .network-grid .net-grass { color: #b6eb74; background: #293e20; }
+html[data-theme="dark"] .network-grid .net-sky { color: #83d5ff; background: #16394f; }
+html[data-theme="dark"] .network-grid .net-red { color: #ff9295; background: #51242d; }
 .network-peer-list .row { padding-block: 10px; }
 .chip { display: inline-block; padding: 3px 7px; border-radius: 6px; font-size: 10px; }
 .direct, .good { color: var(--success); background: var(--success-bg); }

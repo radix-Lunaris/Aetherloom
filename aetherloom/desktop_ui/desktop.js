@@ -284,8 +284,9 @@ function drawNetwork(){
  field(t("状态"),labels[phase.phase]||t("未启动"));
  field(t("身份"),({Host:t("主机 Host"),Player:t("玩家 Player")})[phase.role]||phase.role);
  field(t("通路"),pathBadges.length?pathBadges:peers.length?t("正在建立通路"):t("未连接"));
- field(t("网络类型"),t(nat.nat)||t("未测量"),nat.filtering==="apdf"||nat.subtype?.startsWith("sym")?"chip relay":nat.subtype==="cone"&&["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":null);
- field(t("入站可达"),t(nat.inbound)||t("未测量"),["eif","adf","adf_or_eif"].includes(nat.filtering)?"chip good":nat.filtering==="apdf"?"chip relay":null);
+ const badge=tone=>tone?"chip net-"+tone:null;
+ field(t("网络类型"),t(nat.nat)||t("未测量"),badge(nat.nat_tone));
+ field(t("入站可达"),t(nat.inbound)||t("未测量"),badge(nat.inbound_tone));
  field(t("打洞进度"),phase.mode==="RELAY"?t("仅中继"):net.targets?t("已打通 ")+net.direct+"/"+net.targets+t(" 个对端"):t("无打洞目标"));
  field(t("房间"),room?.name||phase.room);
  field(t("房间内在线"),net.presence==null?"—":net.presence+t(" 人"));

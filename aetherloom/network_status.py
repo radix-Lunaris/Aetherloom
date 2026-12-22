@@ -2,6 +2,15 @@
 import asyncio,socket
 from .vendor.craftlink import stun
 
+# Keep mapping and inbound filtering independent. One IPv4 address can
+# exclude strict filtering but cannot establish unrestricted inbound access.
+NETWORK_COLORS = {
+    'grass': ('#426812', '#b6eb74'),
+    'sky': ('#036698', '#83d5ff'),
+    'amber': ('#87510a', '#ffd391'),
+    'red': ('#b32433', '#ff9295'),
+}
+
 def nat_values(profile):
     sub=getattr(profile.nat_type,'value','unknown')
     filtering=getattr(profile.filtering,'value','unknown')
@@ -14,7 +23,11 @@ def nat_values(profile):
     detail=f'独立诊断套接字 · 已响应 {profile.responded_servers}/{profile.asked} 个已探测端点（候选 {profile.pool_size}）'
     samples=getattr(profile,'mapped_ports',[])
     if samples:detail+=' · 映射端口 '+','.join(map(str,samples[:8]))+' · 步长 '+str(getattr(profile,'step',0))
-    return {'nat':text,'inbound':('入站端口不受限（单 IPv4 无法区分全锥与地址受限）' if filtering=='adf_or_eif' else stun.NAT_FILTER_LABEL.get(filtering,'入站未测')),
+    nat_tone = {'sym_easy_inc': 'amber', 'sym_easy_dec': 'amber', 'sym_hard': 'red'}.get(sub)
+    if sub == 'cone':
+        nat_tone = {'eif': 'grass', 'adf': 'grass', 'apdf': 'sky'}.get(grade)
+    inbound_tone = {'eif': 'grass', 'adf': 'sky', 'apdf': 'amber'}.get(grade)
+    return {'nat_tone':nat_tone, 'inbound_tone':inbound_tone, 'nat':text,'inbound':('入站端口不受限（单 IPv4 无法区分全锥与地址受限）' if filtering=='adf_or_eif' else stun.NAT_FILTER_LABEL.get(filtering,'入站未测')),
             'public':':'.join(map(str,profile.public)) if profile.public else '未测出',
             'detail':detail,
             'subtype':sub,'filtering':filtering}

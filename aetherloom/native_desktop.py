@@ -681,7 +681,7 @@ class Window(ctk.CTk):
                 command=lambda key=key:self.invoke("version",{"version":key})).pack(fill="x",padx=8,pady=7)
             ctk.CTkLabel(self.instances,text=key+" · "+version.get("minecraft",""),anchor="w").pack(fill="x",padx=20,pady=8)
     def render_network(self,net):
-        from .network_status import human_bytes
+        from .network_status import human_bytes, NETWORK_COLORS
         phase=net["phase"]
         metrics=net["metrics"]
         counts=metrics.get("path_bytes",{})
@@ -712,15 +712,14 @@ class Window(ctk.CTk):
         textbox=self.network_box._textbox
         textbox.tag_configure("direct",foreground="#48ba80")
         textbox.tag_configure("relay",foreground="#d69a48")
-        textbox.tag_configure("good",foreground="#48ba80")
-        textbox.tag_configure("warn",foreground="#d69a48")
+        for tone, colors in NETWORK_COLORS.items():
+            textbox.tag_configure(tone,foreground=colors[int(ctk.get_appearance_mode()=="Dark")])
         for index,line in enumerate(lines,1):
             tag=None
             if index>13 and "direct" in line:tag="direct"
             elif index>13 and "relay" in line:tag="relay"
-            elif line.startswith("网络类型") and net["nat"].get("subtype")=="cone":tag="good"
-            elif line.startswith("网络类型") and net["nat"].get("subtype","").startswith("sym"):tag="warn"
-            elif line.startswith("入站可达") and net["nat"].get("filtering") in ("eif","adf","adf_or_eif"):tag="good"
+            elif line.startswith("网络类型"):tag=net["nat"].get("nat_tone")
+            elif line.startswith("入站可达"):tag=net["nat"].get("inbound_tone")
             if tag:textbox.tag_add(tag,f"{index}.0",f"{index}.end")
     def render_task(self,task):
         if not task["active"]:

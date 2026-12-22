@@ -19,7 +19,7 @@ from . import __version__
 from .runtime import find_runtimes, required_java, choose_java, compatibility, inspect_java,launch_compatibility
 from .environment import decode, describe, encode, validate
 from .game_accounts import GameAccounts
-from .network_status import probe_nat,human_bytes
+from .network_status import probe_nat,human_bytes,NETWORK_COLORS
 from .diagnostics import setup, logger, safe, event, configure as configure_log, LEVELS, export_log
 from .parallel import DEFAULT_TRANSFER_WORKERS
 
@@ -1879,9 +1879,8 @@ class Window(ctk.CTk):
         def apply(result):
             self.nat_busy=False;self.nat_updated=time.monotonic()
             for key in ('nat','inbound','public'):self.runtime_values[key].configure(text=result.get(key,'未测出'))
-            sub=result.get('subtype');filtering=result.get('filtering')
-            color='#76C8FC' if sub=='cone' and filtering in ('eif','adf','adf_or_eif') else '#F0B667' if sub=='cone' and filtering=='apdf' else '#B7A4FF' if sub in ('sym_easy_inc','sym_easy_dec') else '#EE9696' if sub=='sym_hard' else MUTED
-            self.runtime_values['nat'].configure(text_color=color)
+            for key in ('nat','inbound'):
+                self.runtime_values[key].configure(text_color=NETWORK_COLORS.get(result.get(key+'_tone'), MUTED))
             self.runtime_values['scope'].configure(text=result.get('detail','独立诊断套接字'))
         def run():
             try:

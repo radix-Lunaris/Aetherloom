@@ -83,6 +83,18 @@ class StatusAndCompatibilityTests(unittest.TestCase):
                 self.assertIn(nat,value['nat']);self.assertEqual(value['inbound'],inbound)
                 self.assertIn('2/3',value['detail']);self.assertIn('独立诊断套接字',value['detail'])
 
+    def test_nat_and_inbound_badges_are_independent(self):
+        mappings = [(NatSub.CONE, None), (NatSub.EASY_INC, 'amber'),
+                    (NatSub.EASY_DEC, 'amber'), (NatSub.HARD, 'red'), (NatSub.UNKNOWN, None)]
+        for filtering, cone, inbound in [(Filter.EIF, 'grass', 'grass'), (Filter.ADF, 'grass', 'sky'),
+                                         (Filter.ADF_OR_EIF, 'grass', 'sky'), (Filter.APDF, 'sky', 'amber'),
+                                         (Filter.UNKNOWN, None, None)]:
+            for sub, tone in mappings:
+                with self.subTest(sub=sub, filtering=filtering):
+                    result = nat_values(self.profile(sub, filtering))
+                    self.assertEqual(result['nat_tone'], cone if sub == NatSub.CONE else tone)
+                    self.assertEqual(result['inbound_tone'], inbound)
+
     def test_forge_patch_not_pinned_but_game_and_major_are(self):
         local=dict(minecraft='1.20.1',loader='forge',loader_version='47.4.22')
         validate(local,dict(local,loader_version='47.3.0'))
