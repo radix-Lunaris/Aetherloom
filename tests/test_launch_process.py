@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,10 +8,17 @@ import unittest
 import zipfile
 from unittest.mock import patch
 from dataclasses import replace
-from aetherloom.launcher import launch,LaunchError,prepare
+from aetherloom.launcher import launch,LaunchError,prepare,game_directory_arg
 
 @unittest.skipUnless(shutil.which("javac") and shutil.which("jar"),"JDK required for process test")
 class LaunchProcessTests(unittest.TestCase):
+    @unittest.skipUnless(os.name=="nt","Windows short paths")
+    def test_game_dir_does_not_introduce_a_jarjar_separator(self):
+        path = Path("versions")/"Infinite Random III"
+        with patch("aetherloom.launcher.java_path",return_value="INFINI~1") as short:
+            self.assertEqual(game_directory_arg(path),str(path))
+            short.assert_not_called()
+
     def test_direct_java_process_with_unicode_isolated_directory(self):
         bundled=Path(__file__).resolve().parent.parent/"runtime/bin/java.exe"
         java=bundled if bundled.exists() else Path(shutil.which("java"))

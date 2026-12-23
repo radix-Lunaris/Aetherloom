@@ -779,7 +779,14 @@ public final class Agent {
         }
         if(!expected.equals(call(player,"getUUID")))throw new IllegalStateException("Actual player UUID differs from managed identity");
         if(Boolean.parseBoolean(config.getProperty("skins"))) {
-            Object profile=call(player,"getGameProfile");
+            // The entity UUID has already been verified. A missing cosmetic
+            // accessor must not abort a healthy session or its final save.
+            Object profile;
+            try {profile=call(player,"getGameProfile");}
+            catch(NoSuchMethodException unavailable) {
+                System.err.println("AETHERLOOM_AGENT_SKIN_UNAVAILABLE "+unavailable.getMessage());
+                return;
+            }
             Object textured=withSkin(resolveProfile(profile,expected));
             if(textured!=profile)replaceProfileField(player,"gameProfile",profile,textured);
         }

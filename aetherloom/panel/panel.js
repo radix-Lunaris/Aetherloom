@@ -65,6 +65,19 @@ function accountDate(timestamp){
               element("span","",date.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",second:"2-digit"})));
  return value;
 }
+function roomEnvironment(cell,raw){
+ let env=raw;
+ if(typeof raw==="string"){
+  try{env=JSON.parse(raw)}catch{cell.textContent=raw||"—";return}
+ }
+ if(!env||typeof env!=="object"){cell.textContent=String(env??"—");return}
+ const clean=x=>["string","number"].includes(typeof x)?String(x).trim():"";
+ const game=clean(env.minecraft),loader=clean(env.loader);
+ const labels=new Map([["forge","Forge"],["neoforge","NeoForge"],["fabric","Fabric"],["quilt","Quilt"],["vanilla","Vanilla"]]);
+ const detail=[labels.get(loader.toLowerCase())||loader,clean(env.loader_version)].filter(Boolean).join(" ");
+ cell.append(element("span","room-version",game?"Minecraft "+game:detail||"—"));
+ if(game&&detail)cell.append(element("small","room-loader",detail));
+}
 function rows(id,data,keys){
  const target=el(id);
  const cache=rowCache.get(id)||new Map();rowCache.set(id,cache);
@@ -79,7 +92,9 @@ function rows(id,data,keys){
  const identity=item.id||item.name, signature=JSON.stringify(id==="users"?[item,role,directoryAccess]:stable),old=cache.get(identity);
  if(old&&old.signature===signature)continue;
  const tr=document.createElement("tr");for(const key of keys){const td=document.createElement("td");let value=item[key];
- if(id==="users"&&key==="name"){
+ if(id==="rooms"&&key==="environment"){
+  roomEnvironment(td,value);
+ }else if(id==="users"&&key==="name"){
   const identity=element("div","account-identity"),face=element("span","avatar account-directory-avatar");
   showAvatar(face,item.avatar,item.nickname||item.name);
   const names=element("div","account-identity-names");
@@ -156,6 +171,15 @@ function rows(id,data,keys){
    button(t('恢复'),()=>Loom.detail(item,'history'));button(t('连接状态'),()=>connectionsDialog(item));
   }
   if(id==='rooms'&&item.can_preremove)button(t('删除'),()=>confirmAction(t('将「')+item.name+t('」移入待删除区 12 小时，期间可撤销。'),()=>api('rooms/'+encodeURIComponent(item.id),undefined,'DELETE')),'account-delete');
+ }
+ if(id==="rooms"){
+  const wrapper=element("div","room-actions-grid");
+  wrapper.append(...actions.childNodes);
+  actions.className="room-operations";
+  wrapper.classList.add("row-actions");
+  actions.append(wrapper);
+  const headers=target.closest("table").tHead.rows[0].cells;
+  [...tr.cells].forEach((cell,index)=>{cell.dataset.label=t(headers[index].textContent)});
  }
  tr.append(actions);
  if(id==="users"){

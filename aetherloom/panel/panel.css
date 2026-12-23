@@ -633,3 +633,42 @@ select:focus-visible {outline:2px solid var(--accent);outline-offset:2px;box-sha
 @media(max-width:760px){
   #world-next {right:var(--gutter);bottom:10px;min-height:33px;font-size:13px;gap:7px;padding-inline:12px}
 }
+
+/* A room's environment is structured metadata, not a single unbreakable identifier. */
+#view-instances .table-wrap{container:room-directory / inline-size}
+#view-instances table{table-layout:fixed}
+#view-instances :is(th,td){padding-inline:12px;line-height:1.45}
+#view-instances :is(th,td):first-child{padding-left:22px}
+#view-instances th:nth-child(1){width:12%}
+#view-instances th:nth-child(2){width:14%}
+#view-instances th:nth-child(3){width:15%}
+#view-instances th:nth-child(4),#view-instances th:nth-child(5){width:9%}
+#view-instances th:nth-child(6){width:13%}
+#view-instances th:nth-child(7){width:5%}
+#rooms td{overflow-wrap:anywhere;word-break:normal}
+#rooms tr td:first-child{font-weight:620;color:var(--text)}
+#rooms .room-loader{display:block;color:var(--muted);font-size:.86em;margin-top:3px}
+#rooms .room-state-badge,#rooms .preremove-clock{white-space:nowrap}
+#rooms .room-operations{display:table-cell;padding-right:20px}
+#rooms .room-actions-grid{display:grid;grid-template-columns:repeat(3,max-content);justify-content:start;gap:8px}
+html:not(:lang(zh)) #rooms .room-actions-grid,#rooms .room-preremove .room-actions-grid{grid-template-columns:repeat(2,max-content)}
+#rooms .room-actions-grid button{white-space:nowrap;padding-inline:10px;min-height:34px}
+#rooms .preremove-clock{font-size:12px}
+@container room-directory (max-width:1210px){
+ #view-instances table,#rooms{display:block;width:100%;min-width:0}
+ #view-instances thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #rooms tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 22px;padding:20px 22px;border-bottom:1px solid var(--line)}
+ #rooms tr:last-child{border-bottom:0}
+ #view-instances #rooms tr td{display:block;padding:0;min-width:0;min-height:0;border:0}
+ #rooms td:first-child,#rooms .room-operations{grid-column:1/-1}
+ #rooms td:first-child{font-size:19px}
+ #rooms td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;color:var(--faint);font-size:12px;margin-bottom:4px}
+ #rooms .room-operations .row-actions{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:9px}
+}
+@container room-directory (max-width:610px){
+ #rooms tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:17px}
+ #rooms .preremove-clock{white-space:normal;text-wrap:balance}
+}
+@container room-directory (max-width:330px){
+ #rooms tr{grid-template-columns:minmax(0,1fr)}
+}

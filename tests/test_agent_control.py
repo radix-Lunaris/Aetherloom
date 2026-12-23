@@ -1,4 +1,7 @@
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -10,6 +13,59 @@ from aetherloom.game_control import AGENT_PREMAIN,CAPABILITIES,agent_config,chec
 from aetherloom.launcher import offline_uuid
 
 class AgentControlTests(unittest.TestCase):
+    def test_forge_1201_identity_and_skin_aliases(self):
+        root=Path(__file__).resolve().parents[1]
+        aliases=dict(line.split('=',1) for line in (root/'agent/resources/forge-1.20.1.properties')
+                     .read_text().splitlines() if '=' in line and not line.startswith('#'))
+        for name,alias in {
+            'world.entity.player.Player.getGameProfile':'m_36316_',
+            'world.entity.player.Player.gameProfile':'f_36084_',
+            'world.entity.Entity.setUUID':'m_20084_',
+            'client.multiplayer.ClientPacketListener.getLocalGameProfile':'m_105144_',
+            'client.multiplayer.ClientPacketListener.localGameProfile':'f_104886_',
+        }.items():
+            self.assertEqual(aliases['net.minecraft.'+name],alias)
+
+    def test_forge_profile_optional_only_after_uuid_check(self):
+        jar=Path(__file__).resolve().parents[1]/'assets/aetherloom-agent.jar'
+        if not jar.is_file() or not shutil.which('javac'):
+            self.skipTest('Build the agent with a JDK to run the identity fixture')
+        with tempfile.TemporaryDirectory() as directory:
+            source=Path(directory)/'ForgeIdentity.java'
+            source.write_text("""package online.superyk7hero.aetherloom.agent;
+import java.util.UUID;
+public class ForgeIdentity {
+    static final UUID id=UUID.randomUUID();
+    static class Entity { public UUID m_20148_(){return id;} }
+    static class Player extends Entity {
+        boolean called;
+        public Player m_36316_(){called=true;return this;}
+        public UUID getId(){return id;}
+    }
+    static class LocalPlayer extends Player {}
+    public static void main(String[] args) throws Exception {
+        Agent.names.load(Agent.class.getResourceAsStream("/forge-1.20.1.properties"));
+        Agent.names.setProperty(Entity.class.getName()+".getUUID",
+            Agent.names.getProperty("net.minecraft.world.entity.Entity.getUUID"));
+        Agent.names.setProperty(Player.class.getName()+".getGameProfile",
+            Agent.names.getProperty("net.minecraft.world.entity.player.Player.getGameProfile"));
+        Agent.config.setProperty("skins","true");
+        Agent.config.setProperty("identity",id.toString());
+        LocalPlayer player=new LocalPlayer();
+        Agent.checkIdentity(player);
+        if(!player.called)throw new AssertionError("Forge profile was not resolved");
+        Agent.checkIdentity(new Entity());
+        Agent.config.setProperty("identity",UUID.randomUUID().toString());
+        try {Agent.checkIdentity(new Entity());throw new AssertionError("Wrong UUID accepted");}
+        catch(IllegalStateException expected) {
+            if(!expected.getMessage().contains("UUID differs"))throw expected;
+        }
+    }
+}""",encoding='ascii')
+            subprocess.run(['javac','-classpath',str(jar),'-d',directory,str(source)],check=True)
+            subprocess.run(['java','-classpath',os.pathsep.join([str(jar),directory]),
+                            AGENT_PREMAIN.rsplit('.',1)[0]+'.ForgeIdentity'],check=True,timeout=15)
+
     def test_agent_package_preflight_rejects_missing_or_corrupt_resources(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'agent.jar'

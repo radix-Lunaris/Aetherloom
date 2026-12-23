@@ -34,6 +34,18 @@ def java_path(path):
         raise LaunchError('Java17 cannot represent this path on this Windows locale; select an ASCII path or enable NTFS short filenames') from exc
     return str(path)
 
+def game_directory_arg(run):
+    # Forge JarJar splits nested mod paths at "~". A Windows 8.3 alias
+    # such as LOADER~1 in --gameDir can silently break Mixin discovery.
+    path = str(run)
+    if os.name == 'nt':
+        try:
+            if path.encode('mbcs').decode('mbcs') == path:
+                return path
+        except UnicodeError:
+            pass
+    return java_path(run)
+
 def inside(root, rel):
     root = Path(root).resolve()
     target = (root / rel).resolve()
@@ -214,7 +226,7 @@ def prepare(root, version, java, name, run_dir=None, memory=2048, custom_uuid=No
         clientid="", client_id="", auth_client_id="", auth_xuid="", auth_session="0", xuid="",
         resolution_width="1280", resolution_height="720",
         user_type="legacy", user_properties="{}", version_name=version, version_type=m.get("type", "release"),
-        game_directory=java_path(run), assets_root=java_path(root / "assets"), assets_index_name=asset_id,
+        game_directory=game_directory_arg(run), assets_root=java_path(root / "assets"), assets_index_name=asset_id,
         game_assets=java_path(root / "assets" / "virtual" / asset_id if virtual else root / "assets"),
         natives_directory=java_path(native_dir), launcher_name="Aetherloom", launcher_version=__version__,
         classpath=os.pathsep.join(cp), classpath_separator=os.pathsep,
