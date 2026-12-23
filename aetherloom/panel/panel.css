@@ -645,6 +645,9 @@ select:focus-visible {outline:2px solid var(--accent);outline-offset:2px;box-sha
 #view-instances th:nth-child(4),#view-instances th:nth-child(5){width:9%}
 #view-instances th:nth-child(6){width:13%}
 #view-instances th:nth-child(7){width:5%}
+html:lang(en) #view-instances th:nth-child(1){width:11%}
+html:lang(en) #view-instances th:nth-child(3){width:13%}
+html:lang(en) #view-instances th:nth-child(7){width:8%}
 #rooms td{overflow-wrap:anywhere;word-break:normal}
 #rooms tr td:first-child{font-weight:620;color:var(--text)}
 #rooms .room-loader{display:block;color:var(--muted);font-size:.86em;margin-top:3px}

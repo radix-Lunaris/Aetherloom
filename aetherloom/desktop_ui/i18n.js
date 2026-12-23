@@ -772,6 +772,11 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 英文字母、数字或 !！@#￥%&*|Letters, numbers or !！@#￥%&*|英字、数字、または !！@#￥%&*
 6至20位|6 to 20 characters|6～20文字
 密码应为6至20位|The password must contain 6 to 20 characters.|パスワードは6～20文字で入力してください。
+源实例|Source instance|元のインスタンス
+待删除|Pending deletion|削除待ち
+撤销删除|Restore|削除を取り消す
+彻底删除|Delete forever|完全に削除
+{h}小时 {m}分 {s}秒|{h}h {m}m {s}s|{h}時間 {m}分 {s}秒
 新密码（留空不修改，6至20位）|New password (6–20 characters, optional)|新しいパスワード（6～20文字、任意）`;
  for (const row of rows.split("\n")) {
   const [source, en, ja] = row.split("|");
