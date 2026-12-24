@@ -47,6 +47,9 @@ class Desktop:
         self.missing_role=None
         self.lock = threading.RLock()
         self.job = None
+        self.cleanup_items = {}
+        self.cleanup_api = None
+        self.cleanup_progress = {}
         self.session = None
         self.process = None
         self.game_log = None
@@ -173,7 +176,7 @@ class Desktop:
         active = bool(self.job and phase not in ("ready", "active")) or time.monotonic() < self.task_until
         progress = self.progress
         return {
-            "active": active,
+            "active": active and not getattr(self, "cleanup_active", False),
             "steps":list(self.steps),"elapsed":round(time.monotonic()-self.task_start) if self.job else 0,
             "phase":phase,"failure":self.failure,
             "message": progress.get("message") or self.task_message or self.message,
@@ -233,7 +236,7 @@ class Desktop:
                     self.failure=cx.diagnose(self,'Minecraft · '+str(self.process.returncode))
                 self._note(f"游戏进程已退出 ({self.process.returncode})")
                 self.process = None
-            return dict(close_mode=self.data.get("close_mode"),tray=bool(self.tray),missing_role=self.missing_role,versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
+            return dict(cleanup_muted=bool(self.data.get("cleanup_muted")),close_mode=self.data.get("close_mode"),tray=bool(self.tray),missing_role=self.missing_role,versions=self.versions, roots=self.data["game_roots"], root=self.data.get("root",""),
                         version=self.data.get("version",""), roles=self.data["desktop_roles"], faces=self.faces,
                         instance_icons={v["id"]:self.data.get("local_profiles",{}).get(self.data.get("root","")+"|"+v["id"],{}).get("icon")
                                         for v in self.versions},
@@ -255,6 +258,7 @@ class Desktop:
 
     def invoke(self, action, payload):
         handlers = {
+            "managed_cleanup":self._cleanup,
             "continuum":lambda body:cx.operation(self,body),
             "root": self._pick_root, "select_root": self._select_root, "version": self._select_version,
             "role": self._role, "settings": self._settings, "login": self._login, "logout": self._logout, "register": self._register,
@@ -560,6 +564,8 @@ class Desktop:
         if self.popup:
             self.popup.destroy()
             self.popup=None
+        self.cleanup_items={}
+        self.cleanup_api=None
         self.api = self.user = None
         self.login_pending = self.room_restore_pending = False
         self.missing_role = None
@@ -1045,6 +1051,83 @@ class Desktop:
             self.faces[key] = self._image_data(payload,head=True)
             self.face_sources[key] = signed
         return self.faces[key]
+
+    def _cleanup(self, body):
+        from . import managed_cleanup as cleanup
+        op=body.get("op")
+        if op=="progress":
+            with self.lock:
+                return dict(self.cleanup_progress)
+        if op=="mute":
+            with self.lock:
+                self.data["cleanup_muted"]=body.get("muted") is True
+                self._save()
+                return True
+        if op=="folder":
+            choice=self._dialog("FOLDER")
+            return str(choice[0]) if choice else ""
+        if op=="clear":
+            with self.lock:
+                self.cleanup_items={}
+                self.cleanup_api=None
+            return
+        with self.lock:
+            api=self._authenticated()
+            self._idle()
+            if op=="scan":
+                from copy import deepcopy
+                data=deepcopy(self.data)
+            else:
+                keys=body.get("keys")
+                if (op not in ("delete","export") or self.cleanup_api is not api or not isinstance(keys,list)
+                        or not keys or any(not isinstance(k,str) or k not in self.cleanup_items for k in keys)
+                        or len(set(keys))!=len(keys) or body.get("confirmed") is not True):
+                    raise ValueError("请重新扫描并确认所选存档")
+                folder=body.get("folder","") if op=="export" else None
+                if op=="export" and (not isinstance(folder,str) or not folder.strip()):
+                    raise ValueError("请选择导出目录")
+                items=[(k,self.cleanup_items.pop(k)) for k in keys]
+                self.job=object()
+                self.cleanup_active=True
+                self.task_message="正在导出存档" if folder else "正在清理存档"
+                self.task_start=time.monotonic()
+                self.phase={}
+                self.progress={}
+                self.cleanup_progress={}
+        if op=="scan":
+            candidates,rows=cleanup.scan(api,data,self._image_data)
+            with self.lock:
+                self._idle()
+                if api is not self.api:
+                    raise ValueError("登录状态已变化")
+                self.cleanup_items=candidates
+                self.cleanup_api=api
+            return rows
+        errors=[]
+        done=[]
+        try:
+            for i,(key,item) in enumerate(items):
+                def progress(fraction):
+                    with self.lock:
+                        self.cleanup_progress=dict(name=item.name,index=i+1,total=len(items),
+                            percent=round(100*(i+fraction)/len(items),1))
+                try:
+                    if api is not self.api:
+                        raise ValueError("登录状态已变化")
+                    progress(0)
+                    output=cleanup.process(api,item,folder,progress,
+                                           discard_pending=body.get("discard_pending") is True)
+                    done.append(dict(key=key,file=output))
+                except Exception as error:
+                    errors.append(item.name+" · "+safe(str(error)))
+            return dict(done=done,errors=errors)
+        finally:
+            with self.lock:
+                self.job=None
+                self.cleanup_active=False
+                self.cleanup_items={}
+                self.cleanup_api=None
+                self._note(f"托管存档处理完成 {len(done)}/{len(items)}")
 
     def _worlds(self, _body):
         from .worlds import discover

@@ -82,13 +82,13 @@ async function memberDialog(room){
    const select=node("select");options(select,[["member",t("成员")],["admin",t("实例管理员")]],person.role);
    select.setAttribute("aria-label",person.actor+t("权限组"));select.onchange=()=>change(select.value);controls.append(select);
    controls.append(button(t("转让房主"),async()=>{
-    if(confirm(t("转让房主给 ")+person.actor+"？")&&await call("room_admin",{room:room.id,action:"transfer",username:person.actor})){
+    if(await WorldTools.ask(t("转让房主给 ")+person.actor+"？")&&await call("room_admin",{room:room.id,action:"transfer",username:person.actor})){
      el("room-members").close();refreshRooms();
     }
    }));
   }
   if(person.role!=="owner"&&(self||manager||(role==="admin"&&person.role==="member"))){
-   const remove=button(self?t("退出房间"):t("移出房间"),()=>{if(confirm((self?t("退出房间"):t("移出 ")+person.actor)+"?"))change("remove");});
+   const remove=button(self?t("退出房间"):t("移出房间"),async()=>{if(await WorldTools.ask((self?t("退出房间"):t("移出 ")+person.actor)+"?"))change("remove");});
    remove.classList.add("danger-action");
    controls.append(remove);
   }
@@ -105,7 +105,7 @@ function drawRoles(){
   row.append(face,node("strong",role.name+(id===state.role?t(" · 当前角色"):"")+(role.skin?" · LittleSkin":"")),
    button(t("选择"),()=>call("role",{mode:"select",id})),button(t("编辑"),()=>editRole(id,role)),
    button(t("复制 UUID"),()=>navigator.clipboard.writeText(id).then(()=>toast(t("UUID 已复制"))).catch(()=>toast(id))),
-   button(t("删除"),()=>{if(confirm(t("删除此离线角色？")))call("role",{mode:"delete",id});}));container.append(row);
+   button(t("删除"),async()=>{if(await WorldTools.ask(t("删除此离线角色？")))call("role",{mode:"delete",id});}));container.append(row);
  }
 }
 function drawRooms(){
@@ -235,13 +235,13 @@ async function online(id,expected=null){
   const ticket=await reservation;
   if(!accepted||!ticket||user!==state.user?.name)return;
   if(ticket.wait){Loom.wait(room,ticket);return;}
-  if(ticket.recover&&!confirm(t("上一位 Host 未完成上传。使用最近权威版本接管？")))return;
+  if(ticket.recover&&!await WorldTools.ask(t("上一位 Host 未完成上传。使用最近权威版本接管？")))return;
   const needsRestart=!ticket.join_only&&state.pending_rooms?.includes(id);
-  const restart=needsRestart&&confirm(t("本机有未提交的托管进度。继续将用云端版本覆盖它，无法撤销。确定继续？取消后可先做离线恢复检查。"));
+  const restart=needsRestart&&await WorldTools.ask(t("本机有未提交的托管进度。继续将用云端版本覆盖它，无法撤销。确定继续？取消后可先做离线恢复检查。"));
   if(needsRestart&&!restart)return;
   const binding=state.bindings[id];
   const previous=binding?.root===state.root&&binding?.version===state.version?state.bound_identity[id]?.replaceAll("-",""):null;
-  const identity_confirmed=Boolean(previous&&previous!==state.role&&confirm(t("房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？")));
+  const identity_confirmed=Boolean(previous&&previous!==state.role&&await WorldTools.ask(t("房间上次使用不同的游戏 UUID。继续会使用当前角色，背包也按当前角色读取。继续？")));
   if(previous&&previous!==state.role&&!identity_confirmed)return;
   launched=Boolean((await call("online",{room:id,...ticket,restart,identity_confirmed}))?.started);
  }catch(error){
@@ -446,7 +446,7 @@ function renderFiles(){
   if(category==="mods"&&/\.jar(?:\.disabled)?$/.test(file.name))row.append(button(t("检查更新"),async()=>{
    const status=await call("mod_update",{name:file.name});
    if(!status)return;
-   if(status.status==="update"&&confirm(t("下载匹配当前实例的版本 ")+status.version+"？"))await call("mod_update",{name:file.name,install:true});
+   if(status.status==="update"&&await WorldTools.ask(t("下载匹配当前实例的版本 ")+status.version+"？"))await call("mod_update",{name:file.name,install:true});
    if(status.status==="current")toast(t("已是匹配当前实例的最新版"));
    if(status.status==="unlisted")toast(t("Modrinth 没有该文件的匹配版本"));
   }));
@@ -470,8 +470,8 @@ async function worldList(force=false){
  el("world-list").replaceChildren(...worlds.map(world=>{
   const row=node("div",null,"row");row.append(node("strong",world.world_name),node("span",world.game_version||world.error||""));
   if(world.icon){const cover=node("img");cover.alt="";cover.width=42;cover.height=42;cover.src=world.icon;row.prepend(cover);}
-  if(state.user)row.append(button(t("发布"),()=>{const name=prompt(t("共享房间名称"),world.world_name);if(name)call("publish",{name,world:world.folder,confirmed:confirm(t("确认存档和当前离线角色匹配？"))});}));
-  row.append(button(t("区块清理"),()=>{const threshold=prompt(t("区块 InhabitedTime 阈值"),"0");if(threshold!==null)call("prune",{world:world.folder,threshold,copy:confirm(t("生成清理副本？选择取消可仅预览。"))});}));return row;
+  if(state.user)row.append(button(t("发布"),()=>WorldTools.publish(world)));
+  row.append(button(t("区块清理"),()=>WorldTools.prune(world)));return row;
  }));
 }
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>show(b.dataset.page));
@@ -561,8 +561,8 @@ el("skin-form").onsubmit=async e=>{
  const body=bodyOf(e.target);e.target.elements.password.value="";
  const result=await call("skin",body);
  if(result?.requires_role){
-  const role=prompt(t("此账号包含多个角色，请输入要绑定的角色名：\n")+result.roles.map(row=>row.name+" · "+row.id).join("\n"),result.roles[0]?.name||"");
-  if(role)await call("skin",{role});
+  const choice=await WorldTools.edit({title:"LittleSkin",label:"选择角色|Select player|キャラクター選択",choices:result.roles,value:result.roles[0]?.name||""});
+  if(choice)await call("skin",{role:choice.value});
  }
 };
 el("unlink").onclick=()=>call("skin",{unlink:true});
@@ -659,7 +659,7 @@ document.querySelector(".language-switch").onchange=async event=>{
  }
 };
 window.addEventListener("pywebviewready",async()=>{
- async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();document.documentElement.dataset.ready="true";if(state.root&&state.version&&worldScanKey!==worldDirectoryKey())worldList(true);}catch(e){toast(e.message);}setTimeout(tick,500);}
+ async function tick(){try{state=await window.pywebview.api.snapshot();if(window.AetherloomI18n.set(state.settings.language||"zh-CN"))last.clear();draw();WorldTools.startup();document.documentElement.dataset.ready="true";if(state.root&&state.version&&worldScanKey!==worldDirectoryKey())worldList(true);}catch(e){toast(e.message);}setTimeout(tick,500);}
  tick();setInterval(refreshRooms,5000);
 });
 

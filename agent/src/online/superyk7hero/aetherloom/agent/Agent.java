@@ -118,6 +118,30 @@ public final class Agent {
             bootstrap.getField("playerSkin").set(null,(Consumer<Object>)Agent::skinBeforeJoin);
             instrumentation.addTransformer(new PlayerSkinTransformer());
         }
+        if("false".equals(config.getProperty("host_cheats")) && !config.containsKey("join")
+                && !Boolean.parseBoolean(config.getProperty("inspect"))) {
+            if(!directHooks && !Boolean.parseBoolean(config.getProperty("skins")))
+                instrumentation.appendToBootstrapClassLoaderSearch(new JarFile(new File(Agent.class.getProtectionDomain().getCodeSource().getLocation().toURI())));
+            Class<?> bridge=Class.forName("online.superyk7hero.aetherloom.agent.BootstrapHooks",true,null);
+            UUID hostId=UUID.fromString(config.getProperty("identity"));
+            bridge.getField("hostProfile").set(null,(java.util.function.Predicate<Object>)profile->{
+                try {return hostId.equals(profileId(profile));}
+                catch(Exception unknown){return false;}
+            });
+            String mapping=null;
+            if(!named && vanilla) {
+                Properties roomNames=new Properties();
+                try(InputStream source=Agent.class.getResourceAsStream("/vanilla-room-permissions.properties")) {
+                    roomNames.load(source);
+                }
+                mapping=roomNames.getProperty(version);
+            } else if(!named && knot)mapping="net/minecraft/class_3324,method_14569,method_3835";
+            else {
+                mapping="net/minecraft/server/players/PlayerList,isOp,getProfilePermissions";
+                if(!named)instrumentation.addTransformer(new RoomPermissions("net/minecraft/server/players/PlayerList,m_11303_,m_129944_"));
+            }
+            if(mapping!=null)instrumentation.addTransformer(new RoomPermissions(mapping));
+        }
         Thread worker=new Thread(()->{
             try {
                 long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(10);
@@ -482,6 +506,10 @@ public final class Agent {
             Object connection=server==null && !config.containsKey("legacy_name")?call(mc,"getConnection"):null;
             try {
                 int count=server!=null?((Number)call(server,"getPlayerCount")).intValue():connection!=null?((Collection<?>)call(connection,"getOnlinePlayers")).size():0;
+                if(server!=null && !directHooks && count>0 && count!=lastPolicyCount && config.containsKey("host_cheats")) {
+                    lastPolicyCount=count;
+                    ((Executor)server).execute(()->reportHostPolicy(server));
+                }
                 emitStats(count);
             } catch(NoSuchMethodException missingStatistic) {
                 if(!legacy)throw missingStatistic;
@@ -539,7 +567,7 @@ public final class Agent {
                     Object scope=mode;
                     try {
                         scope=field(type("net.minecraft.server.MinecraftServer$MultiplayerScope"),"LAN");
-                        if(config.containsKey("host_mode"))call(server,"setDefaultGameType",mode);
+                        // On scope-only versions do not write the default mode back to the save.
                     }
                     catch(ClassNotFoundException older){}
                     if(!Boolean.TRUE.equals(call(server,"publishServer",scope,cheats,port)))throw new IllegalStateException("LAN publication failed");
@@ -551,6 +579,19 @@ public final class Agent {
             checkIdentity(player);loaded=true;emit("ready",port);
         }
         if(stop && !stopping) {stopping=true;if(level!=null || server!=null)leave(mc);else call(mc,"stop");}
+    }
+    static int lastPolicyCount;
+    static void reportHostPolicy(Object server) {
+        try {
+            Object list=call(server,"getPlayerList");
+            for(Object player:(Collection<?>)call(list,"getPlayers")) {
+                Object profile=call(player,"getGameProfile");
+                System.out.println("AETHERLOOM_AGENT_PLAYER_RULES mode="+call(call(field(player,"gameMode"),"getGameModeForPlayer"),"getName")
+                    +" op="+call(list,"isOp",profile)+" level="+call(server,"getProfilePermissions",profile));
+            }
+        } catch(Exception missing) {
+            System.err.println("AETHERLOOM_AGENT_RULES_PROBE_UNAVAILABLE "+missing.getClass().getSimpleName());
+        }
     }
     static HostCommands hostCommand(Object server) throws Exception {
         Object root=call(server,"getCommands");

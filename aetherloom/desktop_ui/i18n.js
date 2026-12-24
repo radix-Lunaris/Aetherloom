@@ -772,6 +772,9 @@ Minecraft 已启动|Minecraft started|Minecraft を起動しました
 英文字母、数字或 !！@#￥%&*|Letters, numbers or !！@#￥%&*|英字、数字、または !！@#￥%&*
 6至20位|6 to 20 characters|6～20文字
 密码应为6至20位|The password must contain 6 to 20 characters.|パスワードは6～20文字で入力してください。
+房客游戏模式|Guest mode|ゲストモード
+开放联机作弊|Allow LAN cheats|LAN チートを許可
+房客按联机模式加入。关闭联机作弊后，Host 沿用世界原权限，房客无作弊权限。|The selected mode applies to guests. With LAN cheats off, the host keeps the world's permissions and guests cannot cheat.|モードはゲストに適用されます。LAN チートがオフの場合、ホストはワールドの権限を維持し、ゲストはチートを使用できません。
 源实例|Source instance|元のインスタンス
 待删除|Pending deletion|削除待ち
 撤销删除|Restore|削除を取り消す

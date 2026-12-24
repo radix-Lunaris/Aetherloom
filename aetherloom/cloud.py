@@ -260,7 +260,10 @@ class CloudWorld:
             materialize(world,result['manifest'],self.cache,progress=progress,read_piece=piece)
             control=world/".aetherloom"
             control.mkdir(exist_ok=True)
-            (control/"cloud-world.json").write_text(json.dumps({"room":room}),encoding="utf8")
+            marker={"room":room}
+            if getattr(self.api,"url",None):
+                marker["server"]=self.api.url
+            (control/"cloud-world.json").write_text(json.dumps(marker),encoding="utf8")
         report.finish('权威存档校验与下载完成')
         return result['version']
 

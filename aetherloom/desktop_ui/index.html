@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="signup.css"><link rel="stylesheet" href="continuum.css">
   <script src="i18n.js" defer></script>
   <script src="signup.js" defer></script>
-  <script src="continuum.js" defer></script><script src="launch-disk.js" defer></script><script src="desktop.js" defer></script>
+  <script src="continuum.js" defer></script><script src="launch-disk.js" defer></script><script src="world-tools.js" defer></script><script src="desktop.js" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -285,11 +285,11 @@
         </form>
 
         <form id="host-form" class="host-form">
-          <div class="section-heading"><div><span class="section-number">HOST</span><h2>Host 预设</h2><p>房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。</p></div></div>
+          <div class="section-heading"><div><span class="section-number">HOST</span><h2>Host 预设</h2><p>房间预设优先。未配置的房间会在首次成功托管时采用当时的本地预设。</p><p>房客按联机模式加入。关闭联机作弊后，Host 沿用世界原权限，房客无作弊权限。</p></div></div>
           <div class="form-grid three">
-            <label>游戏模式<select name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
+            <label>房客游戏模式<select name="gamemode"><option>survival</option><option>creative</option><option>adventure</option><option>spectator</option></select></label>
             <label class="check-label"><input type="checkbox" name="pvp"> 允许 PVP</label>
-            <label class="check-label"><input type="checkbox" name="commands"> 允许作弊</label><label class="check-label"><input type="checkbox" name="official_auth"> 正版验证</label>
+            <label class="check-label"><input type="checkbox" name="commands"> 开放联机作弊</label><label class="check-label"><input type="checkbox" name="official_auth"> 正版验证</label>
           </div>
           <details class="advanced-settings">
             <summary>局域网服务器设置</summary>

@@ -526,6 +526,20 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, actor TEXT, expires 
                  directory_access=body.directory_access)
         return {"ok":True}
 
+    @app.post("/api/managed-worlds/retired")
+    def retired_worlds(body:dict,user=Depends(authenticate)):
+        # Membership, pending deletion and missing list entries are not deletion evidence.
+        ids=body.get("rooms")
+        if not isinstance(ids,list) or not 1<=len(ids)<=128 or not all(
+                isinstance(key,str) and re.fullmatch("[a-f0-9]{32}",key) for key in ids):
+            raise HTTPException(400,"Invalid room identifiers")
+        slots=",".join("?" for _ in ids)
+        with store.connect() as c:
+            rows=c.execute(f"""SELECT DISTINCT a.target FROM audit a
+                WHERE a.action='create_room' AND a.target IN ({slots})
+                AND NOT EXISTS (SELECT 1 FROM rooms r WHERE r.id=a.target)""",tuple(ids)).fetchall()
+        return {"retired":[row["target"] for row in rows]}
+
     @app.get("/api/rooms")
     def rooms(user=Depends(authenticate)):
         with store.connect() as c:

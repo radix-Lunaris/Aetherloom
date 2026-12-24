@@ -10,6 +10,12 @@ public final class BootstrapHooks {
     public static volatile BiConsumer<Object,String> lifecycle;
     public static volatile UnaryOperator<Object> identity;
     public static volatile Runnable clientTick;
+    public static volatile java.util.function.Predicate<Object> hostProfile;
+    // Preserve the integrated owner's original decision. Guests cannot inherit
+    // either a saved operator grant or a mod's elevated permission result.
+    public static int lanPermission(int level,Object profile) {
+        return level!=0 && hostProfile!=null && hostProfile.test(profile)?level:0;
+    }
     public static volatile java.util.function.Consumer<Object> playerSkin;
     private static final ThreadLocal<Object> saving=new ThreadLocal<Object>();
     public static void beginSave(Object server){saving.set(server);}

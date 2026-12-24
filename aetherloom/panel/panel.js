@@ -697,6 +697,7 @@ else {
   }else forgetSession();
  }catch{forgetSession();}
 }
+api("compatibility").then(data=>document.querySelectorAll("[data-build]").forEach(n=>n.textContent=data.version||"—")).catch(()=>{});
 api("panel/branding").then(data=>document.querySelectorAll("[data-icp]").forEach(n=>n.textContent=data.icp)).catch(()=>{});
 el("logout").addEventListener("click",async()=>{try{await api("logout",{});}catch{}finally{forgetSession();token="";location.reload();}});
 let createRole,createScope;

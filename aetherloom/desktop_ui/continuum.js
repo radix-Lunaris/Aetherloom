@@ -135,13 +135,14 @@ window.Loom=(()=>{
  }
  function refreshPanel(){if(!desktop)refresh().catch(e=>say(e.message))}
  const schemas={
- mode:["游戏模式",["生存","创造","冒险","旁观"]],pvp:["PVP",["允许","禁止"]],difficulty:["难度",["和平","简单","普通","困难"]],
+ mode:["房客游戏模式|Guest mode|ゲストモード",["生存","创造","冒险","旁观"]],pvp:["PVP",["允许","禁止"]],difficulty:["难度",["和平","简单","普通","困难"]],
  time:["时间",["白天","正午","夜晚","午夜"]],weather:["天气",["晴天","下雨","雷暴"]],
- players:["玩家上限"],view_distance:["区块视距"],simulation_distance:["模拟距离"],world_border:["世界边界直径"],game_rules:["游戏规则"],allowlist:["允许列表"],cheats:["允许作弊",true],official_auth:["正版验证|Online authentication|認証",true]
+ players:["玩家上限"],view_distance:["区块视距"],simulation_distance:["模拟距离"],world_border:["世界边界直径"],game_rules:["游戏规则"],allowlist:["允许列表"],cheats:["开放联机作弊|Allow LAN cheats|LAN チートを許可",true],official_auth:["正版验证|Online authentication|認証",true]
  };
  async function settings(r,box,d){
   const data=await request(r,"host-settings"),form=n("form",null,"cx-rules"),fields={};
   const canEdit=data.can_edit===true;
+  box.append(n("p",tr("房客按联机模式加入。关闭联机作弊后，Host 沿用世界原权限，房客无作弊权限。")));
   box.append(n("p",data.revision?"#"+data.revision+" · "+data.actor+" · "+tr("下次托管生效|Applies next session|次回有効"):tr("尚未配置，首次成功托管后采用该玩家的本地预设。|The first successful host supplies the defaults.|初回ホスト成功時に設定を引き継ぎます。")));
   for(const [k,[label,choices]] of Object.entries(schemas)){
    const value=data.settings[k],f=choices===true?input("checkbox",""):choices?select(Object.fromEntries(["",...choices].map(o=>[o,o||"沿用世界"])),value||""):input("text",value||"");
@@ -295,7 +296,7 @@ window.Loom=(()=>{
      add("离线恢复检查",async()=>{if(await confirmBox(tr("离线恢复检查"),tr("创建独立副本进行离线检查并提交恢复候选？")))call("recovery",{room:r.id,inspection:true})});
      main.append(n("small",state.bindings[r.id]?.world))
     }
-    if(r.can_manage)add("改名",()=>{const name=prompt(tr("房间名称"),r.name);if(name)call("room_admin",{room:r.id,action:"rename",name}).then(refreshRooms)});
+    if(r.can_manage)add("改名",async()=>{const name=(await WorldTools.edit({title:"房间名称",value:r.name}))?.value;if(name)call("room_admin",{room:r.id,action:"rename",name}).then(refreshRooms)});
     if(r.can_preremove)add("移入待删除区",async()=>{if(await confirmBox(tr("待删除 12 小时"),tr("期间服务器管理员可以撤销，倒计时结束后云端存档将彻底清理。|Administrators can restore this world for 12 hours; its cloud save is then permanently removed.|12時間以内は管理者が復元できます。期限後、クラウドセーブは完全に削除されます。"))){await call("room_admin",{room:r.id,action:"delete"});refreshRooms()}},"cx-danger")
    }))
   }
@@ -470,7 +471,7 @@ window.Loom=(()=>{
   const inputBox=input("checkbox","");inputBox.disabled=!state.user;inputBox.checked=!!state.user?.lab;
   inputBox.onchange=()=>bridge({op:"lab",enabled:inputBox.checked}).catch(e=>{inputBox.checked=!inputBox.checked;say(e.message)});
   const lab=n("details");lab.append(n("summary",tr("实验室功能|Labs|実験的機能")),field(tabs.notes,inputBox));
-  box.replaceChildren(n("h2",tr("更多|More|その他")),field("关闭窗口时|When closing|閉じるとき",mode),lab)
+  box.replaceChildren(n("h2",tr("更多|More|その他")),field("关闭窗口时|When closing|閉じるとき",mode),btn("托管存档清理|Managed saves|管理セーブの整理",()=>WorldTools.open()),lab)
  }
  function desktopTick(r){
   watch();
@@ -509,5 +510,5 @@ window.Loom=(()=>{
   api("panel/version-gate").then(paint).catch(e=>info.textContent=e.message);
 
  }
- return {isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,linkGrade,latencyText,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
+ return {dialog,confirmBox,isWaiting:()=>!!waiting,detail,roomCard,desktopTick,primary,quality,linkGrade,latencyText,updateTask,showTasks,closeChoice,wait,checkGate,panelGate,manage:async r=>{const {d,main}=dialog(tr("房间预设|Host rules|ルーム設定"));await settings(r,main,d)},tr}
 })();
