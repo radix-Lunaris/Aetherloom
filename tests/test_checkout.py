@@ -19,7 +19,7 @@ class CheckoutTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.run = self.root / 'Infinite Random III'
         self.world = self.run / 'saves' / 'random_infinity2'
         self.world.mkdir(parents=True)
