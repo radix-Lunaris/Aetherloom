@@ -161,9 +161,13 @@ window.WorldTools=(()=>{
      img.alt="";img.src=row.cover||"mark.png";c.type="checkbox";
      c.onchange=()=>{if(c.checked)selected.add(row.key);else selected.delete(row.key);update()};
      inputs.push([c,row]);
-     const location=n("small",row.path.replace(/[\\/]Aetherloom-[a-f0-9]{32}$/i,""));
+     const played=new Date(row.last_played*1000);
+     const date=row.last_played&&Number.isFinite(played.getTime())
+      ? tr("上次保存|Last saved|最終保存")+" · "+played.toLocaleString(document.documentElement.lang||undefined)
+      : "";
+     const location=n("small",row.path);
      location.title=row.path;
-     meta.append(n("strong",row.name),n("span",row.instance),location);
+     meta.append(n("strong",row.name),n("span",row.instance+(date?" · "+date:"")),location);
      if(row.pending)meta.append(n("em",tr("未完成同步 · 建议先导出|Unfinished sync · Export recommended|同期未完了・書き出し推奨")));
      block.append(c,img,meta,n("span",bytes(row.size),"wt-size"));list.append(block);
     }

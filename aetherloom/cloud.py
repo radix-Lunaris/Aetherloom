@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 from .store import Authority
+from .checkout import mark_checkout, validate_checkout
 from .launcher import inside
 from .sync import snapshot, materialize, assert_no_reparse_points
 from .world_lock import closed_world
@@ -192,11 +193,11 @@ class CloudWorld:
             report.finish('恢复候选上传完成' if recovery else '权威存档提交成功')
             return version
 
-    def download(self,room,world,version=None,*,expected=None):
+    def download(self,room,world,version=None,*,expected=None,checkout_name=None):
         with TemporaryDirectory(dir=self.cache.root) as tmp:
-            return self._download(room,world,version,expected,Path(tmp))
+            return self._download(room,world,version,expected,Path(tmp),checkout_name)
 
-    def _download(self,room,world,version,expected,tmp):
+    def _download(self,room,world,version,expected,tmp,checkout_name):
         report=TransferProgress('download',self.on_progress)
         report.emit('metadata',message='正在获取权威版本清单')
         base='/api/rooms/'+room+('/versions/'+version if version else '')
@@ -209,6 +210,9 @@ class CloudWorld:
         self.cache._validate(result['manifest'],check_blobs=False)
         sizes={p[2]:p[1] for e in result['manifest'].values() for p in e['pieces']}
         world=Path(world)
+        server = getattr(self.api, "url", None)
+        if checkout_name is not None:
+            validate_checkout(world, room, server)
         assert_no_reparse_points(world)
         total=sum(sizes.values());checked=0;missing=[]
         # Reuse matching pieces from an existing checkout even after its cache
@@ -241,7 +245,13 @@ class CloudWorld:
         def progress(stage,done,total):
             report.emit(stage,done,total,70 if stage=='assemble' else 90,90 if stage=='assemble' else 99,
                         'bytes' if stage=='assemble' else 'files','重建并验证文件' if stage=='assemble' else '安全替换世界文件')
-        world.mkdir(parents=True,exist_ok=True)
+        if checkout_name is not None and not world.exists():
+            world.mkdir(parents=True)
+            mark_checkout(world, room, server, checkout_name)
+        else:
+            if checkout_name is not None:
+                validate_checkout(world, room, server)
+            world.mkdir(parents=True,exist_ok=True)
         has_level=(world/'level.dat').is_file()
         if not has_level and any(p.name not in ('.aetherloom','session.lock') for p in world.iterdir()):
             raise ValueError('目标目录非空且不是Minecraft世界，拒绝覆盖')
@@ -258,12 +268,15 @@ class CloudWorld:
             return data
         with closed_world(world,require_level=has_level):
             materialize(world,result['manifest'],self.cache,progress=progress,read_piece=piece)
-            control=world/".aetherloom"
-            control.mkdir(exist_ok=True)
-            marker={"room":room}
-            if getattr(self.api,"url",None):
-                marker["server"]=self.api.url
-            (control/"cloud-world.json").write_text(json.dumps(marker),encoding="utf8")
+            if checkout_name is not None:
+                mark_checkout(world, room, server, checkout_name)
+            else:
+                control=world/".aetherloom"
+                control.mkdir(exist_ok=True)
+                marker={"room":room}
+                if server:
+                    marker["server"]=server
+                (control/"cloud-world.json").write_text(json.dumps(marker),encoding="utf8")
         report.finish('权威存档校验与下载完成')
         return result['version']
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from .checkout import checkout_path
 import queue
 import sys
 import threading
@@ -1249,7 +1250,7 @@ class Window(ctk.CTk):
                 raise
             finally:guard.close()
         def done(result):
-            binding['world']=str(Path(binding['run'])/'saves'/('Aetherloom-'+result[0]))
+            binding.update(world=str(checkout_path(binding['run'],result[0],api.url,name)),room_name=name)
             self.bindings[result[0]]=binding;self.save();self.note('共同存档发布成功');self.rooms()
         def failed(error):self.finish_transfer(False,error);self.note(error,True)
         self.task(publish,done,failed)
@@ -1276,8 +1277,9 @@ class Window(ctk.CTk):
             name_data_identity(b,environment['minecraft'])
         except (ValueError,OSError,KeyError) as e:self.note(str(e),True);return
         if binding is None and not messagebox.askyesno('绑定共享房间',f"将当前本地版本 {b['version']} 绑定到房间 {room.get('name') or room['id']}？\n请确保游戏版本与房间环境一致。\n作为Host时会将云端存档校验下载到专用世界目录。",parent=self):return
-        target=Path(b['run'])/'saves'/('Aetherloom-'+room['id'])
-        b['world']=str(target)
+        title=room.get('name') or '托管世界'
+        target=checkout_path(b['run'],room['id'],self.server_url,title)
+        b.update(world=str(target),room_name=title)
         if b.get('game_account') and b.get('control_backend') != 'bridge' and not name_data_identity(b,environment['minecraft']):
             previous = self.bindings.get(room['id'], {})
             if previous.get('name') == b['name']:
@@ -1486,7 +1488,9 @@ class Window(ctk.CTk):
             if not recovery:return
         from .shared_session import SharedSession
         binding=self.bindings[room['id']]
-        binding['world']=str(Path(binding['run'])/'saves'/('Aetherloom-'+room['id']))
+        title=room.get('name') or '托管世界'
+        binding.update(world=str(checkout_path(binding['run'],room['id'],self.server_url,title)),room_name=title)
+        self.save()
         pending=Path(binding['world'])/'.aetherloom/pending-session.json'
         retry=False
         if (not room.get('host') or room['expires']<=time.time()) and pending.is_file():

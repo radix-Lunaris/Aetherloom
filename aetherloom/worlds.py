@@ -6,6 +6,8 @@ This reader is original, bounded code; never walks region files or disks.
 import gzip,io,json,struct,zlib
 from pathlib import Path
 
+from .checkout import PREFIX, checkout_marker
+
 MAX_LEVEL=16*1024*1024
 MAX_NODES=2_000_000
 MAX_DEPTH=64
@@ -93,7 +95,7 @@ def migrate_publications(data):
                 continue
             old=Path(binding["world"])
             saves=Path(binding["run"])/"saves"
-            if old.parent!=saves or old.name.casefold().startswith("aetherloom-"):
+            if old.parent!=saves or old.name.casefold().startswith(("aetherloom-", PREFIX.casefold())) or checkout_marker(old):
                 continue
             data.setdefault("published_sources",{})[str(old)]=room
             if (old/".aetherloom/pending-session.json").is_file():
@@ -107,7 +109,7 @@ def managed_world(path, exclusions=(), published=None):
     if any(normalized==Path(value).resolve() for value in exclusions):
         return True
     control=path/".aetherloom"
-    if (path.name.casefold().startswith("aetherloom-") or
+    if (path.name.casefold().startswith(("aetherloom-", PREFIX.casefold())) or
             (control/"pending-session.json").exists() or (control/"incomplete").exists()):
         return True
     marker=control/"cloud-world.json"

@@ -11,18 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .checkout import LEGACY, checkout_marker, display_name, plain
 from .world_lock import closed_world
 from .worlds import level_info
-
-ROOM = re.compile(r"Aetherloom-([0-9a-f]{32})")
-
-
-def plain(path):
-    info = path.lstat()
-    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-        raise ValueError("检测到链接或目录联接，已跳过")
-    return info
-
 
 def roots(data):
     """Enumerate registered games, isolated versions and explicit run paths."""
@@ -62,20 +53,10 @@ def roots(data):
 
 
 def identity(path, server):
-    match = ROOM.fullmatch(path.name)
-    if not match or path.parent.name != "saves" or path.resolve(strict=True) != path:
-        raise ValueError("托管目录不匹配")
-    control = path / ".aetherloom"
-    marker = control / "cloud-world.json"
-    for item in (path.parent, path, control):
-        plain(item)
-    info = plain(marker)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
-        raise ValueError("无效的托管标记")
-    data = json.loads(marker.read_text(encoding="utf8"))
-    if not isinstance(data, dict) or data.get("room") != match[1] or data.get("server", server) != server:
+    marker = checkout_marker(path)
+    if not marker or marker.get("server", server) != server:
         raise ValueError("存档标记与服务器不匹配")
-    return match[1]
+    return marker["room"]
 
 
 def retired(api, ids):
@@ -136,7 +117,7 @@ def scan(api, data, image):
         except (OSError, ValueError):
             continue
         for path in children:
-            if path in excluded or not ROOM.fullmatch(path.name):
+            if path in excluded:
                 continue
             try:
                 candidates[path] = (label, identity(path, api.url))
@@ -148,18 +129,27 @@ def scan(api, data, image):
             continue
         try:
             listing = files(path)
-            title = ""
+            title, last_played = "", 0
             for filename in ("level.dat", "level.dat_old"):
                 try:
-                    title = level_info(path / filename)["world_name"].strip()
-                    if title:
+                    metadata = level_info(path / filename)
+                    title = metadata["world_name"].strip()
+                    last_played = metadata["last_played"]
+                    if title or last_played:
                         break
                 except (ValueError, OSError, TypeError, OverflowError, EOFError, struct.error, zlib.error):
                     continue
             if not any(Path(f) in listing for f in ("level.dat", "level.dat_old")):
                 continue
             pending = any(Path(".aetherloom", f) in listing for f in ("pending-session.json", "incomplete"))
-            item = Checkout(path, label, room, listing, title or label, pending)
+            marker = checkout_marker(path)
+            if not marker or marker["room"] != room or marker.get("server", api.url) != api.url:
+                continue
+            if not last_played:
+                entry = listing.get(Path("level.dat")) or listing[Path("level.dat_old")]
+                last_played = entry[2] / 1e9
+            name = display_name(marker.get("name") or title or ("" if LEGACY.fullmatch(path.name) else path.name))
+            item = Checkout(path, label, room, listing, name, pending)
             key = secrets.token_hex(16)
             cover = ""
             try:
@@ -170,7 +160,8 @@ def scan(api, data, image):
                 pass
             result[key] = item
             rows.append(dict(key=key, name=item.name, instance=label, room=room, size=item.size(),
-                             path=str(path), cover=cover, pending=pending))
+                             path=str(path if not LEGACY.fullmatch(path.name) else path.parent), cover=cover,
+                             last_played=last_played, pending=pending))
         except (ValueError, OSError):
             continue
     return result, rows

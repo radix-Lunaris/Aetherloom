@@ -10,6 +10,7 @@ import time
 from urllib.parse import urlsplit
 import webbrowser
 
+from .checkout import checkout_path
 from .cloud import API, APIError, CloudWorld, LeaseGuard
 from .diagnostics import close, configure, event, export_log, safe, setup
 from .environment import describe, describe_manifest, encode, validate
@@ -873,8 +874,9 @@ class Desktop:
             previous_key = latest["root"] + "|" + latest["version"]
             profile_bindings.setdefault(previous_key, {})[room_id] = latest
         old = per_instance.get(room_id, latest)
-        world = Path(binding["run"]) / "saves" / ("Aetherloom-" + room_id)
-        if old.get("world") and Path(old["world"])!=world and (Path(old["world"])/".aetherloom/pending-session.json").is_file():
+        world = checkout_path(binding["run"], room_id, self.api.url, room["name"])
+        binding["room_name"] = room["name"]
+        if old.get("world") and Path(old["world"]).resolve()!=world and (Path(old["world"])/".aetherloom/pending-session.json").is_file():
             if not old.get("run") or Path(old["run"])!=Path(binding["run"]):
                 raise ValueError("旧绑定有待恢复的进度。请先回旧实例恢复")
             # Retain access for explicit inspection without ever hosting the legacy source.
@@ -1217,8 +1219,8 @@ class Desktop:
                 guard.close()
             return room
         def done(room):
-            target=Path(binding["run"])/"saves"/("Aetherloom-"+room)
-            bound=dict(binding,world=str(target))
+            target=checkout_path(binding["run"], room, api.url, name)
+            bound=dict(binding,world=str(target),room_name=name)
             self.data.setdefault("room_bindings",{})[room]=bound
             self.data.setdefault("instance_bindings",{}).setdefault(self._profile_key(),{})[room]=bound
             self.data["selected_room"] = room
@@ -1234,12 +1236,14 @@ class Desktop:
         binding = self.data.get("room_bindings",{}).get(room["id"])
         if not binding:
             raise ValueError("请先绑定共享房间")
-        target = Path(binding["run"])/"saves"/("Aetherloom-"+room["id"])
+        target = checkout_path(binding["run"], room["id"], api.url, room["name"])
+        binding.update(world=str(target), room_name=room["name"])
+        self._save()
         if target.exists():
             raise ValueError("目标世界已存在。请使用在线启动的存档核验流程")
         api("/api/rooms/"+room["id"]+"/join",{})
         self._work(lambda:CloudWorld(api,self.directory/"cache",workers=int(self.data["transfer_workers"]),
-                                    on_progress=lambda p:self._notify("progress",p)).download(room["id"],target),
+                                    on_progress=lambda p:self._notify("progress",p)).download(room["id"],target,checkout_name=room["name"]),
                    lambda _:self._note("存档下载完成"))
 
     def _prune(self, body):

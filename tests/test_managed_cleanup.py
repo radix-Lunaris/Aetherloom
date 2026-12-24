@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from aetherloom.managed_cleanup import scan, process
+from aetherloom.checkout import mark_checkout
 from aetherloom.server import add_user, create_app
 
 
@@ -55,6 +56,17 @@ class CleanupTests(unittest.TestCase):
         (broken/".aetherloom/cloud-world.json").write_text(json.dumps({"room":self.room}))
         self.assertEqual({v["instance"] for v in self.scan()[1]}, {"Infinite Random III","game"})
         self.assertEqual(len(self.scan()[1]),2)
+
+    def test_named_checkout_is_found_via_marker(self):
+        world = self.make(self.run, self.room)
+        renamed = world.with_name("北方世界 - 2026-12-20")
+        mark_checkout(world, self.room, self.api.url, "北方世界")
+        world.rename(renamed)
+        _, rows = self.scan()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "北方世界")
+        self.assertEqual(rows[0]["path"], str(renamed))
+        self.assertGreater(rows[0]["last_played"], 0)
 
     def test_crc_export_then_remove_only_selected(self):
         world=self.make(self.run,self.room)

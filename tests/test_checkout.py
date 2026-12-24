@@ -4,10 +4,11 @@ from pathlib import Path
 import ssl
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 from aetherloom.cloud import CloudWorld, retry_transfer
+from aetherloom.checkout import checkout_marker, checkout_path
 from aetherloom.maintenance import collect
 from aetherloom.store import Authority
 from aetherloom.timeline import history
@@ -85,6 +86,43 @@ class CheckoutTests(unittest.TestCase):
         self.assertEqual([x['folder'] for x in discover(self.run)],[self.world.name])
         with self.store.connect() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM versions').fetchone()[0],1)
+
+    def test_named_checkout_keeps_existing_paths_and_rejects_unmarked_saves(self):
+        server = "https://example.invalid"
+        self.cloud.api = Mock(side_effect=self.api, url=server)
+        self.upload(self.world)
+        title = "极地 / 探险"
+        occupied = checkout_path(self.run, self.room, server, title)
+        occupied.mkdir()
+        (occupied / "level.dat").write_bytes(b"singleplayer")
+        with self.assertRaisesRegex(ValueError, "禁止覆盖"):
+            self.cloud.download(self.room, occupied, checkout_name=title)
+        self.assertEqual((occupied / "level.dat").read_bytes(), b"singleplayer")
+        world = checkout_path(self.run, self.room, server, title)
+        self.assertEqual(world.name, occupied.name + " (2)")
+        self.cloud.download(self.room, world, checkout_name=title)
+        self.assertEqual(checkout_marker(world)["room"], self.room)
+        self.assertNotIn(self.room, world.name)
+        self.assertEqual(checkout_path(self.run, self.room, server, "房间已改名"), world)
+        self.assertNotIn(world.name, [row["folder"] for row in discover(self.run)])
+        moved = world.with_name("手动修改过的目录")
+        world.rename(moved)
+        self.assertEqual(checkout_path(self.run, self.room, server, title), moved)
+        self.assertNotIn(moved.name, [row["folder"] for row in discover(self.run)])
+
+    def test_legacy_checkout_renames_in_place_after_recovery(self):
+        self.upload(self.world)
+        self.cloud.download(self.room, self.target)
+        server = "https://example.invalid"
+        pending = self.target / ".aetherloom/pending-session.json"
+        pending.write_text("{}")
+        self.assertEqual(checkout_path(self.run, self.room, server, "极地"), self.target)
+        pending.unlink()
+        modern = checkout_path(self.run, self.room, server, "极地")
+        self.assertTrue(modern.name.startswith("Aetherloom - 极地 - "))
+        self.assertFalse(self.target.exists())
+        self.assertEqual((modern / "level.dat").read_bytes(), b"original")
+        self.assertEqual(checkout_marker(modern)["name"], "极地")
 
     def test_repeated_handoffs_use_one_checkout_and_three_deduplicated_versions(self):
         self.upload(self.world)

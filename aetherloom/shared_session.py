@@ -9,6 +9,7 @@ import time
 import uuid
 from .bridge_control import BridgeControl
 from .cloud import API,APIError,CloudWorld,LeaseGuard, lease_headers, retry_transfer
+from .checkout import validate_checkout
 from .parallel import DEFAULT_TRANSFER_WORKERS
 from .diagnostics import event
 from .launcher import launch,offline_uuid,game_uuid
@@ -343,21 +344,14 @@ class SharedSession:
             presets=self.binding.get("host_presets",{})
             b=self.binding
             run=Path(b['run']).resolve()
-            world=run/'saves'/('Aetherloom-'+self.room)
-            if world.resolve()!=world or world.parent!=run/'saves' or Path(b['world']).resolve()!=world:
-                raise ValueError('共享世界必须使用专属托管目录，请重新绑定')
-            marker=world/'.aetherloom/cloud-world.json'
-            if marker.is_file():
-                if json.loads(marker.read_text(encoding='utf8')).get('room')!=self.room:
-                    raise ValueError('目标目录属于其他房间，禁止覆盖')
-            elif (world/'level.dat').exists():
-                raise ValueError('目标目录已有未标记世界，禁止覆盖')
+            world=Path(b['world'])
+            if world.parent!=run/'saves':
+                raise ValueError('共享世界必须位于所选运行目录的 saves 下，请重新绑定')
+            validate_checkout(world,self.room,self.api.url)
             if (world/'.aetherloom/pending-session.json').exists() and not b.get("restart_from_head"):
                 raise ValueError('此设备保留未处理的Host会话，请先检查恢复候选或确认使用云端版本')
             bridge_jar=assets()/'aetherloom-bridge-0.1.1.jar'
             if self.backend=='bridge' and not bridge_jar.is_file():raise ValueError('交付包缺少Forge游戏Bridge，禁止把空房间标记为就绪')
-            if world.parent!=(Path(b['run']).resolve()/'saves'):
-                raise ValueError('共享世界必须位于所选运行目录的saves下，请重新绑定')
             if self.stop:raise ValueError("已取消在线启动")
             self.notify('status','正在申请唯一 Host 租约')
             self.state('claiming',role='Host候选',message='正在原子申请唯一Host租约')
@@ -378,7 +372,7 @@ class SharedSession:
                 if self.game_auth and presets.get('official_auth'):
                     raise ValueError('房间要求正版验证，当前离线身份无法托管')
                 self.notify('status','正在校验并同步云端权威存档')
-                head=await asyncio.to_thread(self.cloud.download,self.room,world,expected=lease['head'])
+                head=await asyncio.to_thread(self.cloud.download,self.room,world,expected=lease['head'],checkout_name=b.get('room_name') or '托管世界')
                 if b.get("restart_from_head"):
                     pending.unlink(missing_ok=True)
                 if self.stop:raise ValueError('已取消在线启动')

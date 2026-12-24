@@ -13,6 +13,8 @@ from aetherloom.web_desktop import Desktop
 
 
 class DesktopActivityTests(unittest.TestCase):
+    room = "a"*32
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -92,15 +94,15 @@ class DesktopActivityTests(unittest.TestCase):
         root = str(c.directory)
         c.data.update(root=root, version="demo", desktop_role="alex",
                       desktop_roles={"alex": {"name": "Alex"}, "luna": {"name": "Luna"}},
-                      instance_rooms={root + "|demo": "world"},
-                      room_roles={url + "|member|world": "luna"})
+                      instance_rooms={root + "|demo": self.room},
+                      room_roles={url + "|member|" + self.room: "luna"})
         c.account_file.write_bytes(b"remembered")
         saved = json.dumps({"url": url, "token": "test"}).encode()
-        room = dict(id="world", name="Cloud Garden", environment="1.21.1", membership_role="member")
+        room = dict(id=self.room, name="Cloud Garden", environment="1.21.1", membership_role="member")
         def respond(path, *args, **kwargs):
             return {"/api/me": {"uid": "member", "name": "member"},
                     "/api/login": {"token": "test"}, "/api/rooms": [room],
-                    "/api/rooms/world/presence": {"online": 1}}[path]
+                    "/api/rooms/"+self.room+"/presence": {"online": 1}}[path]
         api = unittest.mock.Mock(url=url, side_effect=respond)
         for target, options in [("API", dict(return_value=api)), ("dpapi", dict(return_value=saved)),
                                 ("describe", dict(return_value={"minecraft": "1.21.1"}))]:
@@ -122,15 +124,15 @@ class DesktopActivityTests(unittest.TestCase):
         snapshot = self.wait_login()
         self.assertFalse(snapshot["login_pending"])
         self.assertFalse(snapshot["room_restore_pending"])
-        self.assertEqual(snapshot["room"], "world")
+        self.assertEqual(snapshot["room"], self.room)
         self.assertEqual(snapshot["role"], "luna")
-        self.assertEqual(snapshot["bindings"]["world"]["version"], "demo")
+        self.assertEqual(snapshot["bindings"][self.room]["version"], "demo")
         self.assertEqual([c.args[0] for c in api.call_args_list], ["/api/me", "/api/rooms"])
 
     def test_manual_login_also_restores_without_opening_rooms_page(self):
         api, _ = self.login_fixture()
         self.desktop._login(dict(url=api.url, username="member", password="test"))
-        self.assertEqual(self.wait_login()["room"], "world")
+        self.assertEqual(self.wait_login()["room"], self.room)
 
     def test_temporary_room_failure_retries_after_busy_refresh(self):
         api, _ = self.login_fixture()
@@ -148,13 +150,13 @@ class DesktopActivityTests(unittest.TestCase):
         self.assertTrue(c.room_restore_pending)
         c.job = None
         c._refresh({})
-        self.assertEqual(c.snapshot()["room"], "world")
+        self.assertEqual(c.snapshot()["room"], self.room)
         self.assertFalse(c.room_restore_pending)
 
     def test_stale_room_membership_never_activates_old_binding(self):
         _, room = self.login_fixture()
         room["membership_role"] = None
-        self.desktop.data["selected_room"] = "world"
+        self.desktop.data["selected_room"] = self.room
         self.desktop._restore()
         snapshot = self.wait_login()
         self.assertFalse(snapshot["room"])
